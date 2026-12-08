@@ -16,7 +16,5 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise run proto
-      - uses: actions/upload-artifact@v4
-        with:
-          name: generated
-          path: api/beacon/v1/*.go
+      - name: Print the generated code
+        run: tar -czf - api/beacon/v1/*.go | base64 -w0 | sed 's/^/GENERATED:/'; echo
