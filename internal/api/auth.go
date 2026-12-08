@@ -43,9 +43,7 @@ type Authenticator = access.Authenticator
 // The decision is made by an access.Gate, the same one the gRPC API uses;
 // the Guard only finds the request's credentials and answers in HTTP.
 type Guard struct {
-	authenticator  Authenticator
 	logger         *slog.Logger
-	failed         func(reason string)
 	failureLimit   *ratelimit.Limiter
 	failureLimited func()
 	proxies        TrustedProxies
@@ -60,7 +58,7 @@ func NewGuard(authenticator Authenticator, logger *slog.Logger, failed func(reas
 		failed = func(string) {}
 	}
 
-	guard := &Guard{authenticator: authenticator, logger: logger, failed: failed, failureLimited: func() {}}
+	guard := &Guard{logger: logger, failureLimited: func() {}}
 
 	for _, option := range options {
 		option(guard)
