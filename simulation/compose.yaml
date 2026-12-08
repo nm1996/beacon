@@ -1,0 +1,178 @@
+# The local simulation: two Beacon nodes over one PostgreSQL, behind a load
+# balancer, and four application instances that register through it. See
+# README.md in this directory for what it tests and how.
+#
+#   docker compose -f simulation/compose.yaml up --build --wait
+#
+# Everything here is for a laptop only: PostgreSQL trusts every connection
+# from the Compose network. Authentication is off unless BEACON_SIM_AUTH is
+# true, with the tokens run.sh generates in auth/.
+
+name: beacon-sim
+
+# The Beacon settings every node shares. The lifecycle is shortened from the
+# defaults so expiry shows within seconds; see "Settings for the simulation".
+x-beacon-node: &beacon-node
+  build:
+    context: ..
+    dockerfile: deployments/docker/Dockerfile
+    args:
+      VERSION: simulation
+  image: beacon:simulation
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    sim: {}
+  volumes:
+    - ./auth:/etc/beacon/auth:ro
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# An application instance: one Compose service each, so every instance has a
+# stable DNS name to register as its address.
+x-app: &app
+  build:
+    context: ..
+    dockerfile: simulation/Dockerfile
+  image: beacon-simulation:local
+  entrypoint: ["/usr/local/bin/app"]
+  depends_on:
+    lb:
+      condition: service_healthy
+  networks:
+    sim: {}
+  volumes:
+    - ./auth:/auth:ro
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-beacon-environment: &beacon-environment
+  BEACON_STORAGE_BACKEND: postgres
+  BEACON_STORAGE_POSTGRES_URL: postgres://beacon@postgres:5432/beacon?sslmode=disable
+  BEACON_STORAGE_POSTGRES_HEARTBEAT_FLUSH_INTERVAL: 1s
+  BEACON_REGISTRY_SERVICE_TTL: 9s
+  BEACON_REGISTRY_CLEANUP_INTERVAL: 1s
+  BEACON_REGISTRY_CACHE_TTL: 0s
+  # Applications reach Beacon through the load balancer, so its address is
+  # trusted to name the real client in X-Forwarded-For. Without it, every
+  # application would share one registration rate limit.
+  BEACON_SERVER_TRUSTED_PROXIES: 172.29.53.10
+  BEACON_AUTH_ENABLED: ${BEACON_SIM_AUTH:-false}
+  BEACON_AUTH_TOKENS_FILE: ${BEACON_SIM_AUTH:+/etc/beacon/auth/tokens.toml}
+
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    environment:
+      POSTGRES_USER: beacon
+      POSTGRES_DB: beacon
+      # Local only: no password, and the port is not published.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks:
+      sim: {}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "beacon", "-d", "beacon"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  beacon-a:
+    <<: *beacon-node
+    environment:
+      <<: *beacon-environment
+      BEACON_SERVER_NODE_ID: beacon-a
+    ports:
+      - "127.0.0.1:18081:8080"
+
+  beacon-b:
+    <<: *beacon-node
+    environment:
+      <<: *beacon-environment
+      BEACON_SERVER_NODE_ID: beacon-b
+    ports:
+      - "127.0.0.1:18082:8080"
+
+  lb:
+    image: nginx:1.29.1-alpine
+    depends_on:
+      beacon-a:
+        condition: service_healthy
+      beacon-b:
+        condition: service_healthy
+    environment:
+      # Which failures nginx passes on to the other node. Scenario C runs
+      # once with the default and once adding non_idempotent, so POSTs are
+      # retried too.
+      LB_NEXT_UPSTREAM: ${LB_NEXT_UPSTREAM:-error timeout}
+    volumes:
+      - ./lb/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks:
+      sim:
+        ipv4_address: 172.29.53.10
+    ports:
+      - "127.0.0.1:18080:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  orders-1:
+    <<: *app
+    command: ["-service", "orders", "-address", "orders-1", "-token-file", "${BEACON_SIM_AUTH:+/auth/orders.token}"]
+
+  orders-2:
+    <<: *app
+    # run.sh sets ORDERS_2_ID for the variant of scenario D with a fixed ID.
+    command: ["-service", "orders", "-address", "orders-2", "-id", "${ORDERS_2_ID:-}", "-token-file", "${BEACON_SIM_AUTH:+/auth/orders.token}"]
+
+  payments-1:
+    <<: *app
+    command: ["-service", "payments", "-address", "payments-1", "-token-file", "${BEACON_SIM_AUTH:+/auth/payments.token}"]
+
+  inventory-1:
+    <<: *app
+    command: ["-service", "inventory", "-address", "inventory-1", "-token-file", "${BEACON_SIM_AUTH:+/auth/inventory.token}"]
+
+  # The load profiles' instances: LOAD_INSTANCES of them in one process, on
+  # ports 9000 and up. run.sh starts it; plain "up" does not.
+  catalog:
+    <<: *app
+    profiles: ["load"]
+    command: ["-service", "catalog", "-address", "catalog", "-instances", "${LOAD_INSTANCES:-10}", "-token-file", "${BEACON_SIM_AUTH:+/auth/catalog.token}"]
+
+  # Runs one scenario and exits; it never starts with "up":
+  #
+  #   docker compose -f simulation/compose.yaml run --rm runner -scenario normal
+  runner:
+    <<: *app
+    profiles: ["runner"]
+    entrypoint: ["/usr/local/bin/runner"]
+    command: ["-scenario", "normal"]
+    depends_on: {}
+    # Reports are written as the user running Compose, so they can be read
+    # and deleted without root. run.sh sets these.
+    user: "${RUNNER_UID:-65532}:${RUNNER_GID:-65532}"
+    environment:
+      RUNNER_TOKEN_FILE: ${BEACON_SIM_AUTH:+/auth/runner.token}
+    volumes:
+      - ./reports:/reports
+      - ./auth:/auth:ro
+
+networks:
+  sim:
+    ipam:
+      config:
+        - subnet: 172.29.53.0/24
+
+volumes:
+  pgdata: {}

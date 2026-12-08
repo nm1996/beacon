@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/nm1996/beacon/internal/auth"
+	"github.com/nm1996/beacon/internal/access"
 	"github.com/nm1996/beacon/internal/discovery"
 	"github.com/nm1996/beacon/internal/ratelimit"
 )
@@ -42,6 +42,10 @@ type Config struct {
 	RateLimited func(limit string)
 	// Nodes, if not nil, lists the live Beacon nodes for GET /api/v1/nodes.
 	Nodes func(ctx context.Context) ([]Node, error)
+	// Ready, if not nil, reports whether the storage backend can be
+	// reached, for GET /ready. Nil means there is nothing to reach, as with
+	// the memory backend, and the node is always ready.
+	Ready func(ctx context.Context) error
 	// TrustedProxies are the proxies whose X-Forwarded-For header gives the
 	// client address that registration limits are keyed by. Empty trusts
 	// none.
@@ -204,7 +208,7 @@ func (handler *Handler) caller(request *http.Request) discovery.Caller {
 		return discovery.Caller{}
 	}
 
-	return discovery.Caller{ID: identity.ID, Name: identity.Name, AnyInstance: identity.Allows(auth.PermissionManage)}
+	return access.DiscoveryCaller(identity)
 }
 
 // GetNodes lists the live Beacon nodes sharing this node's storage, sorted
@@ -228,6 +232,32 @@ func (handler *Handler) GetNodes(writer http.ResponseWriter, request *http.Reque
 // registry.
 func (handler *Handler) Health(writer http.ResponseWriter, _ *http.Request) {
 	handler.writeJSON(writer, http.StatusOK, HealthResponse{Status: "ok", Version: handler.config.Version})
+}
+
+// readyTimeout bounds how long GET /ready waits for the storage backend,
+// so a hung database answers 503 before the probe's own timeout.
+const readyTimeout = 2 * time.Second
+
+// Ready reports whether this node can serve requests that need its storage
+// backend. It responds 200 with {"status":"ready","version":"..."} when the
+// backend answers, and 503 storage_unavailable when it does not, so an
+// orchestrator or load balancer can stop sending this node traffic until
+// the backend is back. Unlike Health, it is not meant for deciding to
+// restart the process: a node recovers on its own once its storage does.
+func (handler *Handler) Ready(writer http.ResponseWriter, request *http.Request) {
+	if handler.config.Ready != nil {
+		ctx, cancel := context.WithTimeout(request.Context(), readyTimeout)
+		defer cancel()
+
+		if err := handler.config.Ready(ctx); err != nil {
+			handler.logger.WarnContext(request.Context(), "not ready", slog.Any("error", err))
+			handler.writeError(writer, http.StatusServiceUnavailable, codeStorageUnavailable, "Beacon cannot reach its storage backend")
+
+			return
+		}
+	}
+
+	handler.writeJSON(writer, http.StatusOK, HealthResponse{Status: "ready", Version: handler.config.Version})
 }
 
 // writeJSON sends data as a JSON body with the given status code.

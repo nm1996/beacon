@@ -23,6 +23,7 @@ const (
 	codeInternalError      = "internal_error"
 	codeInstanceExists     = "instance_exists"
 	codeIdempotencyReused  = "idempotency_key_reused"
+	codeStorageUnavailable = "storage_unavailable"
 )
 
 // writeError sends an error response in the shared JSON format.

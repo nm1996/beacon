@@ -25,7 +25,8 @@ const (
 type Node struct {
 	// ID names the node: server.node_id, or a random ID per process.
 	ID string
-	// Address is where the node listens.
+	// Address is where the node can be reached: server.advertise_address,
+	// or its listen address.
 	Address string
 	// Version is the Beacon version the node runs.
 	Version string

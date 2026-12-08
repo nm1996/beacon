@@ -17,6 +17,7 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 	test.Setenv("BEACON_SERVER_MAX_REQUEST_BODY_BYTES", "1024")
 	test.Setenv("BEACON_SERVER_RELOAD_INTERVAL", "30s")
 	test.Setenv("BEACON_SERVER_TRUSTED_PROXIES", "10.0.0.0/8, ,fd00::/8")
+	test.Setenv("BEACON_SERVER_ADVERTISE_ADDRESS", "beacon-0.beacon:8080")
 	test.Setenv("BEACON_TLS_CERT_FILE", "/etc/beacon/tls/cert.pem")
 	test.Setenv("BEACON_TLS_KEY_FILE", "/etc/beacon/tls/key.pem")
 	test.Setenv("BEACON_TLS_CLIENT_CA_FILE", "/etc/beacon/tls/clients.pem")
@@ -34,6 +35,7 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 	test.Setenv("BEACON_RATE_LIMIT_REGISTRATION_BURST", "7")
 	test.Setenv("BEACON_RATE_LIMIT_AUTH_FAILURES_PER_SECOND", "0.5")
 	test.Setenv("BEACON_RATE_LIMIT_AUTH_FAILURE_BURST", "3")
+	test.Setenv("BEACON_GRPC_WATCH_INTERVAL", "250ms")
 	test.Setenv("BEACON_METRICS_ENABLED", "false")
 	test.Setenv("BEACON_LOGGING_LEVEL", "debug")
 	test.Setenv("BEACON_LOGGING_FORMAT", "text")
@@ -54,6 +56,7 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 			MaxRequestBodyBytes: 1024,
 			ReloadInterval:      30 * time.Second,
 			TrustedProxies:      []string{"10.0.0.0/8", "fd00::/8"},
+			AdvertiseAddress:    "beacon-0.beacon:8080",
 		},
 		TLS: TLSConfig{
 			CertFile:     "/etc/beacon/tls/cert.pem",
@@ -81,6 +84,9 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 			RegistrationBurst:      7,
 			AuthFailuresPerSecond:  0.5,
 			AuthFailureBurst:       3,
+		},
+		GRPC: GRPCConfig{
+			WatchInterval: 250 * time.Millisecond,
 		},
 		Metrics: MetricsConfig{
 			Enabled: false,

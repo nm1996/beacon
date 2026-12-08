@@ -486,3 +486,40 @@ func TestHeartbeatsAreBatchedOnlyWithPostgres(t *testing.T) {
 		t.Error("expected a zero interval to write each heartbeat at once")
 	}
 }
+
+func TestNodesShowTheAdvertisedAddress(t *testing.T) {
+	for name, tt := range map[string]struct {
+		advertise string
+		want      string
+	}{
+		"advertised":     {advertise: "beacon-0.beacon:8080", want: "beacon-0.beacon:8080"},
+		"listen address": {want: "0.0.0.0:8080"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := config.Default()
+			settings.Server.Host = "0.0.0.0"
+			settings.Server.AdvertiseAddress = tt.advertise
+
+			components := mustNew(t, settings, "test")
+			defer components.Close()
+
+			if err := components.Membership.Join(t.Context()); err != nil {
+				t.Fatalf("join: %v", err)
+			}
+
+			recorder := httptest.NewRecorder()
+			components.Server.Handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil))
+
+			var nodes []struct {
+				Address string `json:"address"`
+			}
+			if err := json.NewDecoder(recorder.Body).Decode(&nodes); err != nil {
+				t.Fatalf("decode %d: %v", recorder.Code, err)
+			}
+
+			if len(nodes) != 1 || nodes[0].Address != tt.want {
+				t.Errorf("expected one node at %q, got %+v", tt.want, nodes)
+			}
+		})
+	}
+}

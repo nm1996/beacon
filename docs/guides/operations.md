@@ -37,9 +37,13 @@ clients ──► load balancer ──► beacon-0 ─┐
 
 - Each node records itself in `beacon_nodes` every 5 seconds and removes itself on shutdown; a node not seen for 15 seconds no longer counts. `GET /api/v1/nodes` and `beacon_cluster_nodes` show who is live.
 - `server.node_id` names a node, for example after its pod; without it each start picks a random ID.
+- `server.advertise_address` is the host and port `GET /api/v1/nodes` shows for a node. By default that is the listen address, such as `0.0.0.0:8080`, which no one else can use; set it to the address clients reach the node at, for example `BEACON_SERVER_ADVERTISE_ADDRESS=$(POD_NAME).beacon:8080` in a Kubernetes StatefulSet, or the published address behind NAT.
 - Every node runs cleanup. Removing expired instances is idempotent, so two nodes doing it at once remove each instance once, and no node has to be elected to do it.
 - Registrations stay within `registry.max_instances` and `registry.max_instances_per_owner` across all nodes; see [PostgreSQL storage](#postgresql-storage).
 - [Rate limits](security.md#rate-limits) are divided by the number of live nodes.
+- Point the load balancer's health check, or a Kubernetes readiness probe, at [`GET /ready`](http-api.md#get-ready), which fails while the node cannot reach PostgreSQL, and keep liveness checks on `/health`.
+
+- Without a load balancer, give the [Go client](client.md) every node with `client.WithFailoverURLs`; it moves to the next node when one cannot be reached.
 - With the memory backend, nodes behind one load balancer would be separate registries, each knowing only the instances that happened to reach it. Use one node, or PostgreSQL.
 
 ## Running in Docker

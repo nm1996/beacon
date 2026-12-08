@@ -9,6 +9,71 @@ Add an entry under **Unreleased** in the same pull request as the change.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+Upgrading from 0.3.0 needs no changes: the configuration stays compatible,
+and the new settings, `server.advertise_address` and
+`grpc.watch_interval`, have defaults that keep 0.3.0's behavior. Two
+authentication details changed for both transports, as described under
+Changed: the `Bearer` scheme is accepted in any letter case over gRPC too,
+and a repeated `Authorization` header is refused over HTTP too.
+
+### Added
+
+- `GET /ready`, a readiness check. It answers `200` when the node can reach
+  its storage backend and `503 storage_unavailable` when PostgreSQL does not
+  answer within 2 seconds, so load balancers and Kubernetes readiness probes
+  can stop sending a node traffic while its database is down. `GET /health`
+  stays a liveness check and still does not touch the database, since a
+  restart would not help a node that recovers on its own. Like `/health`,
+  it needs no token. This answers an open question of the simulation.
+
+- `server.advertise_address` (`BEACON_SERVER_ADVERTISE_ADDRESS`): the host
+  and port others use to reach a node's HTTP API, which `GET /api/v1/nodes`
+  shows as the node's `address`. Without it the listen address is shown, as
+  before, which behind NAT, in a container or on `0.0.0.0` is not one
+  anybody else can use. It must be `host:port`.
+
+- `client.WithFailoverURLs`, for several Beacon nodes without a load
+  balancer. The Go client sends each request to one node, moves to the next
+  when that node cannot be reached or answers `502`, `503` or `504`, and
+  stays with the node that answered. Definite answers, such as `404` or
+  `429`, are never sent to another node, and `Register` sends the same
+  `Idempotency-Key` to each, so failover never registers an instance twice.
+  This answers an open question of the simulation.
+
+- A `Watch` RPC on the gRPC API. It streams a snapshot of the live
+  instances of one name, or of every name, and then every change, instead
+  of the client polling `ListInstances`. Changes through the node arrive at
+  once, others and expiries within `grpc.watch_interval`
+  (`BEACON_GRPC_WATCH_INTERVAL`, default `1s`). Each node lists every
+  watched name once per interval, however many streams watch it. Beacon
+  ends streams with `UNAVAILABLE` on shutdown, when a client falls 64
+  messages behind, or when its storage has been unreadable for longer than
+  the TTL. See [design record 0011](docs/design/0011-watch.md) and
+  [Watching for changes](docs/guides/grpc-api.md#watching-for-changes).
+
+### Changed
+
+- HTTP and gRPC authentication now share one implementation,
+  `internal/access`, instead of two copies that had drifted apart. gRPC
+  refusals are now logged like HTTP ones, gRPC accepts the `Bearer` scheme
+  in any letter case, and gRPC clients get the same specific messages as
+  HTTP clients. A request with more than one `Authorization` header is now
+  refused as malformed over HTTP too, as it already was over gRPC. See
+  [design record 0010](docs/design/0010-shared-access-core.md).
+
+### Fixed
+
+- After a PostgreSQL outage longer than the TTL, instances could take up to
+  one heartbeat interval per node to come back. Cleanup removes them once
+  the database is back, but each node kept accepting their heartbeats from
+  memory until its own next write noticed, and a load balancer spreads the
+  heartbeats over every node. Each node now forgets the instances it knew
+  once its first write after an outage succeeds, so their next heartbeat
+  gets `404` and their Lease registers them again at once. Found by the
+  local simulation (`simulation/`).
+
 ## [0.3.0] - 2026-11-24
 
 Upgrading from 0.2.0 needs no changes: the configuration and the HTTP API
@@ -320,7 +385,8 @@ HTTP API.
   operations, registered and expired instances and the running build,
   controlled by `metrics.enabled` (`BEACON_METRICS_ENABLED`).
 
-[Unreleased]: https://github.com/nm1996/beacon/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nm1996/beacon/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nm1996/beacon/releases/tag/v0.4.0
 [0.3.0]: https://github.com/nm1996/beacon/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nm1996/beacon/releases/tag/v0.2.0
 [0.1.0]: https://github.com/nm1996/beacon/releases/tag/v0.1.0
