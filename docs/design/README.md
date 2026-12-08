@@ -13,6 +13,7 @@ Each file here records one architectural decision for Beacon: the problem, the o
 | [0007](0007-multiple-nodes.md) | Several Beacon nodes over one database | Proposed |
 | [0008](0008-cluster-rate-limits.md) | Rate limits across nodes | Proposed |
 | [0009](0009-grpc-api.md) | gRPC API alongside HTTP | Proposed |
+| [0010](0010-shared-access-core.md) | One access core for HTTP and gRPC | Proposed |
 
 The records build on each other in this order, and so do the pull requests that implement them.
 

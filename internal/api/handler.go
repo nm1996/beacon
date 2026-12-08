@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/nm1996/beacon/internal/auth"
+	"github.com/nm1996/beacon/internal/access"
 	"github.com/nm1996/beacon/internal/discovery"
 	"github.com/nm1996/beacon/internal/ratelimit"
 )
@@ -204,7 +204,7 @@ func (handler *Handler) caller(request *http.Request) discovery.Caller {
 		return discovery.Caller{}
 	}
 
-	return discovery.Caller{ID: identity.ID, Name: identity.Name, AnyInstance: identity.Allows(auth.PermissionManage)}
+	return access.DiscoveryCaller(identity)
 }
 
 // GetNodes lists the live Beacon nodes sharing this node's storage, sorted
