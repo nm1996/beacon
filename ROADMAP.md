@@ -58,6 +58,8 @@ decisions in the [design records](docs/design/README.md).
 
 - [x] An advertised address for each node, `server.advertise_address`, for `GET /api/v1/nodes` behind NAT
 
+- [x] A list of Beacon URLs in the Go client, `client.WithFailoverURLs`, as failover without a load balancer
+
 **Next**
 
 - [ ] A `Watch` RPC that pushes changes instead of polling

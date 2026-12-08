@@ -25,6 +25,14 @@ Add an entry under **Unreleased** in the same pull request as the change.
   before, which behind NAT, in a container or on `0.0.0.0` is not one
   anybody else can use. It must be `host:port`.
 
+- `client.WithFailoverURLs`, for several Beacon nodes without a load
+  balancer. The Go client sends each request to one node, moves to the next
+  when that node cannot be reached or answers `502`, `503` or `504`, and
+  stays with the node that answered. Definite answers, such as `404` or
+  `429`, are never sent to another node, and `Register` sends the same
+  `Idempotency-Key` to each, so failover never registers an instance twice.
+  This answers an open question of the simulation.
+
 ### Changed
 
 - HTTP and gRPC authentication now share one implementation,
