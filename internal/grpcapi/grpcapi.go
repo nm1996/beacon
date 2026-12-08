@@ -132,6 +132,18 @@ type registryServer struct {
 // callerKey is the context key under which authorize stores the caller.
 type callerKey struct{}
 
+// observe reports every call to Config.Observe.
+func (server *registryServer) observe(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	started := time.Now()
+	response, err := handler(ctx, request)
+
+	if server.config.Observe != nil {
+		server.config.Observe(info.FullMethod, status.Code(err), time.Since(started))
+	}
+
+	return response, err
+}
+
 // authorize checks the credentials of calls to RegistryService with the
 // same access.Gate rules as the HTTP Guard, and stores the caller in the
 // context. Without an Authenticator every caller may change every
