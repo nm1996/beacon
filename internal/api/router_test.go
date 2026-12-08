@@ -20,6 +20,7 @@ func TestRouter(t *testing.T) {
 		{name: "heartbeat", method: http.MethodPost, path: "/api/v1/services/some-id/heartbeat", expectedStatus: http.StatusNotFound},
 		{name: "unregister", method: http.MethodDelete, path: "/api/v1/services/some-id", expectedStatus: http.StatusNotFound},
 		{name: "health", method: http.MethodGet, path: "/health", expectedStatus: http.StatusOK},
+		{name: "ready", method: http.MethodGet, path: "/ready", expectedStatus: http.StatusOK},
 
 		// Wrong methods.
 		{name: "delete the collection", method: http.MethodDelete, path: "/api/v1/services", expectedStatus: http.StatusMethodNotAllowed},

@@ -81,13 +81,13 @@ func (components *Components) Close() {
 // HTTP server that serves it, configured by settings. When settings.TLS is
 // enabled it loads the certificate, key and any client CA bundle, and when
 // settings.Auth is enabled it loads the tokens file, so unusable files fail
-// here, before anything listens. With auth on, every route but /health,
-// /metrics included, needs a token or verified client certificate with the
+// here, before anything listens. With auth on, every route but /health and
+// /ready, /metrics included, needs a token or verified client certificate with the
 // matching permission. Both the API and the
 // server's own internal errors are reported to logger, and version is what
 // GET /health reports.
 func New(settings config.Config, logger *slog.Logger, version string) (*Components, error) {
-	registry, nodes, closeRegistry, err := newRegistry(settings.Storage)
+	registry, nodes, ready, closeRegistry, err := newRegistry(settings.Storage)
 	if err != nil {
 		return nil, err
 	}
@@ -207,6 +207,7 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 		RateLimited:         rateLimited,
 		TrustedProxies:      proxies,
 		Nodes:               nodeLister(membership),
+		Ready:               ready,
 	})
 
 	if observer != nil {
@@ -290,26 +291,27 @@ func newGRPCServer(
 const postgresOpenTimeout = 30 * time.Second
 
 // newRegistry builds the registry backend named by settings.Backend, the
-// store where nodes sharing it record themselves, and a function that
-// releases both. Adding a backend means adding a case here and its name in
+// store where nodes sharing it record themselves, a check that the backend
+// can be reached, nil when there is nothing to reach, and a function that
+// releases them. Adding a backend means adding a case here and its name in
 // internal/config.
-func newRegistry(settings config.StorageConfig) (discovery.Registry, cluster.Store, func(), error) {
+func newRegistry(settings config.StorageConfig) (discovery.Registry, cluster.Store, func(context.Context) error, func(), error) {
 	switch settings.Backend {
 	case config.StorageMemory:
 		// Nothing is shared, so this node is alone.
-		return memory.New(), cluster.NewLocal(), func() {}, nil
+		return memory.New(), cluster.NewLocal(), nil, func() {}, nil
 	case config.StoragePostgres:
 		ctx, cancel := context.WithTimeout(context.Background(), postgresOpenTimeout)
 		defer cancel()
 
 		registry, err := postgres.Open(ctx, settings.Postgres.URL)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 
-		return registry, registry, registry.Close, nil
+		return registry, registry, registry.Ping, registry.Close, nil
 	default:
-		return nil, nil, nil, fmt.Errorf("unknown storage backend %q", settings.Backend)
+		return nil, nil, nil, nil, fmt.Errorf("unknown storage backend %q", settings.Backend)
 	}
 }
 
