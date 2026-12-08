@@ -192,3 +192,17 @@ func TestTouchManyChecksTheOwner(t *testing.T) {
 		t.Errorf("expected bob's instance untouched, got %s", stored.LastHeartbeat)
 	}
 }
+
+func TestPingReportsWhetherTheDatabaseAnswers(t *testing.T) {
+	registry := openEmpty(t)
+
+	if err := registry.Ping(t.Context()); err != nil {
+		t.Fatalf("expected the database to answer, got %v", err)
+	}
+
+	registry.Close()
+
+	if err := registry.Ping(t.Context()); err == nil {
+		t.Error("expected a closed registry to fail its ping")
+	}
+}

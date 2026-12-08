@@ -9,6 +9,16 @@ Add an entry under **Unreleased** in the same pull request as the change.
 
 ## [Unreleased]
 
+### Added
+
+- `GET /ready`, a readiness check. It answers `200` when the node can reach
+  its storage backend and `503 storage_unavailable` when PostgreSQL does not
+  answer within 2 seconds, so load balancers and Kubernetes readiness probes
+  can stop sending a node traffic while its database is down. `GET /health`
+  stays a liveness check and still does not touch the database, since a
+  restart would not help a node that recovers on its own. Like `/health`,
+  it needs no token. This answers an open question of the simulation.
+
 ### Changed
 
 - HTTP and gRPC authentication now share one implementation,

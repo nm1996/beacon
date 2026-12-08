@@ -26,11 +26,12 @@ const nodesPath = "/api/v1/nodes"
 //	DELETE /api/v1/services/{id}            unregister an instance
 //	GET    /api/v1/nodes                    live Beacon nodes, with manage
 //	GET    /health                          liveness check, not versioned
+//	GET    /ready                           readiness check, not versioned
 //
 // Requests with an unsupported method get 405 and unknown paths get 404,
 // both in the JSON error format. With config.Guard set, listing needs the
 // discover permission, the other service routes need register, and
-// /health stays open so liveness checks need no token. With
+// /health and /ready stay open so probes need no token. With
 // config.RegistrationLimit set, registrations beyond it get 429.
 func NewRouter(discovery Discovery, logger *slog.Logger, config Config) http.Handler {
 	handler := NewHandler(discovery, logger, config)
@@ -43,6 +44,7 @@ func NewRouter(discovery Discovery, logger *slog.Logger, config Config) http.Han
 	mux.Handle("POST "+servicesPath+"/{id}/heartbeat", guard.Require(auth.PermissionRegister, http.HandlerFunc(handler.Heartbeat)))
 	mux.Handle("DELETE "+servicesPath+"/{id}", guard.Require(auth.PermissionRegister, http.HandlerFunc(handler.Unregister)))
 	mux.HandleFunc("GET /health", handler.Health)
+	mux.HandleFunc("GET /ready", handler.Ready)
 
 	if config.Nodes != nil {
 		mux.Handle("GET "+nodesPath, guard.Require(auth.PermissionManage, http.HandlerFunc(handler.GetNodes)))

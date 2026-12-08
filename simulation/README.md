@@ -448,8 +448,10 @@ run are in [reports/](reports/README.md).
 - Should a client-side list of Beacon URLs, as failover without a load
   balancer, become a roadmap item? The simulation will show how much the
   load balancer alone covers. It is on the roadmap as a next item.
-- Is `GET /health` not checking PostgreSQL acceptable for orchestrators that
-  restart unhealthy containers? Scenario E shows what an operator sees:
-  `/health` stays `200` while every request that needs the database fails
-  with `500`, and the nodes recover on their own once it is back, so a
-  restart would not have helped.
+- ~~Is `GET /health` not checking PostgreSQL acceptable for orchestrators
+  that restart unhealthy containers?~~ Answered: yes, for liveness.
+  Scenario E shows `/health` staying `200` while every request that needs
+  the database fails with `500`, and the nodes recovering on their own once
+  it is back, so a restart would not have helped. Readiness is a separate
+  question, and `GET /ready` now answers it with `503 storage_unavailable`
+  while the database is down.

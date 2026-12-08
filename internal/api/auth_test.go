@@ -93,6 +93,7 @@ func TestGuardChecksPermissionsPerRoute(test *testing.T) {
 		// Health needs no token.
 		{name: "health without token", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 		{name: "health with bad token", method: http.MethodGet, path: "/health", authorization: "Bearer nope", wantStatus: http.StatusOK},
+		{name: "ready without token", method: http.MethodGet, path: "/ready", wantStatus: http.StatusOK},
 
 		// Refused requests.
 		{name: "no token", method: http.MethodGet, path: servicesPath, wantStatus: http.StatusUnauthorized, wantCode: codeUnauthorized, wantReason: AuthFailureMissing},

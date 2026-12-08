@@ -54,5 +54,6 @@ detail.
 | Structured JSON logs | [Operations](operations.md) |
 | Prometheus metrics at `/metrics` | [Operations](operations.md) |
 | `GET /health` for liveness checks | [HTTP API](http-api.md) |
+| `GET /ready` for readiness checks, which fails while PostgreSQL is unreachable | [HTTP API](http-api.md#get-ready) |
 | Graceful shutdown on `SIGINT` and `SIGTERM`, with server timeouts and request size limits | [Configuration](configuration.md) |
 | A container image (amd64, arm64) with a built-in health check, and a Compose example | [Operations](operations.md) |

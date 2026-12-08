@@ -2,7 +2,7 @@
 
 Every endpoint of Beacon's HTTP API, with its requests, responses and errors.
 
-All service endpoints live under `/api/v1`; `/health` is not versioned. Response bodies are JSON, including errors.
+All service endpoints live under `/api/v1`; `/health` and `/ready` are not versioned. Response bodies are JSON, including errors.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -11,6 +11,7 @@ All service endpoints live under `/api/v1`; `/health` is not versioned. Response
 | `POST` | [`/api/v1/services/{id}/heartbeat`](#post-apiv1servicesidheartbeat) | Keep an instance alive |
 | `DELETE` | [`/api/v1/services/{id}`](#delete-apiv1servicesid) | Remove an instance |
 | `GET` | [`/health`](#get-health) | Check that Beacon is running |
+| `GET` | [`/ready`](#get-ready) | Check that Beacon can reach its storage |
 
 Unknown paths return `404`, and a known path called with the wrong method returns `405`. Only registration reads a request body. It must be a single JSON object of at most 64 KiB (configurable) containing only the fields documented below. Anything else (unknown fields, a second JSON value, trailing text, an oversized body) is rejected with `400` and the code `invalid_request_body`.
 
@@ -146,3 +147,23 @@ Always returns `200 OK` while the process is serving requests, with the version 
 ```json
 { "status": "ok", "version": "v0.1.0" }
 ```
+
+## `GET /ready`
+
+Returns `200 OK` when this node can reach its storage backend, and `503 Service Unavailable` with the code `storage_unavailable` when it cannot answer within 2 seconds. With the memory backend there is nothing to reach, so it always returns `200`. Like `/health`, it needs no token.
+
+```json
+{ "status": "ready", "version": "v0.4.0" }
+```
+
+Use `/health` to decide whether to restart a process and `/ready` to decide whether to send it traffic. A node whose database is down cannot do anything a restart would fix: it recovers on its own once the database is back, as [the guarantees](guarantees.md#when-something-fails) describe. A Kubernetes deployment would use:
+
+```yaml
+livenessProbe:
+  httpGet: { path: /health, port: 8080 }
+readinessProbe:
+  httpGet: { path: /ready, port: 8080 }
+  periodSeconds: 5
+```
+
+When every node shares one database, they all become unready together, and a load balancer that drops unready nodes then has none left. That is still the right answer for clients, which get a connection error instead of `500`, and the [Go client](client.md) keeps retrying.

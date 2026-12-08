@@ -35,7 +35,7 @@ In production, use a certificate from your own CA or a public one, issued for th
 
 ## Authentication
 
-Beacon accepts every request unless you turn authentication on. With `auth.enabled`, every endpoint except `GET /health` needs a bearer token:
+Beacon accepts every request unless you turn authentication on. With `auth.enabled`, every endpoint except `GET /health` and `GET /ready` needs a bearer token:
 
 ```http
 Authorization: Bearer <token>

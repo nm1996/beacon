@@ -40,6 +40,7 @@ clients ──► load balancer ──► beacon-0 ─┐
 - Every node runs cleanup. Removing expired instances is idempotent, so two nodes doing it at once remove each instance once, and no node has to be elected to do it.
 - Registrations stay within `registry.max_instances` and `registry.max_instances_per_owner` across all nodes; see [PostgreSQL storage](#postgresql-storage).
 - [Rate limits](security.md#rate-limits) are divided by the number of live nodes.
+- Point the load balancer's health check, or a Kubernetes readiness probe, at [`GET /ready`](http-api.md#get-ready), which fails while the node cannot reach PostgreSQL, and keep liveness checks on `/health`.
 - With the memory backend, nodes behind one load balancer would be separate registries, each knowing only the instances that happened to reach it. Use one node, or PostgreSQL.
 
 ## Running in Docker

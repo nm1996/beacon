@@ -78,6 +78,15 @@ func (registry *PostgresRegistry) Close() {
 	registry.pool.Close()
 }
 
+// Ping reports whether the database answers, for readiness checks.
+func (registry *PostgresRegistry) Ping(ctx context.Context) error {
+	if err := registry.pool.Ping(ctx); err != nil {
+		return fmt.Errorf("postgres: ping: %w", err)
+	}
+
+	return nil
+}
+
 // migrate applies the embedded migrations that beacon_schema_migrations
 // does not list yet, each in its own transaction, while holding a session
 // advisory lock.

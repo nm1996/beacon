@@ -376,3 +376,57 @@ func TestHealth(t *testing.T) {
 		t.Errorf("expected version %q, got %q", testConfig.Version, response.Version)
 	}
 }
+
+func TestReady(t *testing.T) {
+	tests := map[string]struct {
+		ready      func(context.Context) error
+		wantStatus int
+		wantBody   string
+	}{
+		"nothing to reach": {wantStatus: http.StatusOK, wantBody: `"status":"ready"`},
+		"storage answers":  {ready: func(context.Context) error { return nil }, wantStatus: http.StatusOK, wantBody: `"status":"ready"`},
+		"storage down": {
+			ready:      func(context.Context) error { return errors.New("connection refused") },
+			wantStatus: http.StatusServiceUnavailable,
+			wantBody:   `"code":"storage_unavailable"`,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			config := testConfig
+			config.Ready = tt.ready
+			router := NewRouter(newDiscovery(t, testTTL), discard, config)
+
+			rec := serve(router, http.MethodGet, "/ready", "")
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("expected status %d, got %d", tt.wantStatus, rec.Code)
+			}
+
+			if body := rec.Body.String(); !strings.Contains(body, tt.wantBody) || strings.Contains(body, "connection refused") {
+				t.Errorf("expected a body with %s and no internal error, got %s", tt.wantBody, body)
+			}
+		})
+	}
+}
+
+func TestReadyGivesUpOnAHungStorage(t *testing.T) {
+	config := testConfig
+	config.Ready = func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	router := NewRouter(newDiscovery(t, testTTL), discard, config)
+
+	started := time.Now()
+	rec := serve(router, http.MethodGet, "/ready", "")
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected status %d, got %d", http.StatusServiceUnavailable, rec.Code)
+	}
+
+	if took := time.Since(started); took > readyTimeout+time.Second {
+		t.Errorf("expected an answer within %s, took %s", readyTimeout, took)
+	}
+}

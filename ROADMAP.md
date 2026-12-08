@@ -54,6 +54,7 @@ decisions in the [design records](docs/design/README.md).
 
 - [x] A local end-to-end [simulation](simulation/README.md): two nodes over PostgreSQL behind a load balancer, application services, and scenarios that kill instances, nodes and the database, with reports in Git
 - [x] Instances come back within one heartbeat interval after a PostgreSQL outage, instead of one interval per node
+- [x] `GET /ready`, a readiness check that fails while PostgreSQL is unreachable
 
 **Next**
 

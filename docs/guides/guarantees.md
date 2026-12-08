@@ -92,7 +92,10 @@ its own. With PostgreSQL:
 | The HTTP or gRPC port is taken | Beacon exits with an error at startup. |
 
 `GET /health` reports that the process is serving. It does not check
-PostgreSQL. Watch `beacon_heartbeat_flushes_total{result="error"}`,
+PostgreSQL, so an orchestrator does not restart nodes that would recover on
+their own. `GET /ready` does: it answers `503 storage_unavailable` while the
+node cannot reach the database, for readiness probes and load balancers.
+Watch `beacon_heartbeat_flushes_total{result="error"}`,
 `beacon_registry_operations_total{result="error"}` and the logs to see
 database trouble.
 
