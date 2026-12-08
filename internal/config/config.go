@@ -67,6 +67,46 @@ type ServerConfig struct {
 	// backend, for example its pod name. Empty, the default, picks a
 	// random ID at every start.
 	NodeID string `toml:"node_id"`
+	// AdvertiseAddress is the host and port other nodes and clients use to
+	// reach this node's HTTP API, such as "beacon-0.beacon:8080", shown in
+	// GET /api/v1/nodes. Set it when Host and Port are not reachable as
+	// they are, behind NAT, in a container or on a wildcard address. Empty,
+	// the default, shows the listen address.
+	AdvertiseAddress string `toml:"advertise_address"`
+}
+
+// AdvertisedAddr returns AdvertiseAddress, or the listen address when it is
+// empty.
+func (server ServerConfig) AdvertisedAddr() string {
+	if server.AdvertiseAddress != "" {
+		return server.AdvertiseAddress
+	}
+
+	return server.Addr()
+}
+
+// checkAdvertiseAddress reports what is wrong with address, which must be
+// empty or a host and a port between 1 and 65535.
+func checkAdvertiseAddress(address string) error {
+	if address == "" {
+		return nil
+	}
+
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("must be host:port, such as \"beacon-0.beacon:8080\", got %q", address)
+	}
+
+	if host == "" || strings.ContainsAny(host, "/ ") {
+		return fmt.Errorf("must name a host, got %q", address)
+	}
+
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("must end in a port between 1 and 65535, got %q", address)
+	}
+
+	return nil
 }
 
 // TrustedProxyRanges parses TrustedProxies. A plain address is a range of
@@ -336,6 +376,8 @@ func (config Config) Validate() error {
 	// load; zero means off.
 	_, proxiesErr := server.TrustedProxyRanges()
 	check(proxiesErr == nil, "server.trusted_proxies: %v", proxiesErr)
+	advertiseErr := checkAdvertiseAddress(server.AdvertiseAddress)
+	check(advertiseErr == nil, "server.advertise_address %v", advertiseErr)
 	check(server.ReloadInterval == 0 || server.ReloadInterval >= time.Second,
 		"server.reload_interval must be 0s (off) or at least 1s, got %s", server.ReloadInterval)
 

@@ -174,7 +174,7 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 
 	membership := cluster.New(nodes, cluster.Node{
 		ID:        nodeID(settings.Server.NodeID),
-		Address:   settings.Server.Addr(),
+		Address:   settings.Server.AdvertisedAddr(),
 		Version:   version,
 		StartedAt: time.Now(),
 	}, logger, func(live int) {

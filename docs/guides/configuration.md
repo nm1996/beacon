@@ -28,6 +28,7 @@ A file only needs the keys it changes, and no file is needed at all. [`configs/b
 | `server.reload_interval` | `BEACON_SERVER_RELOAD_INTERVAL` | `"0s"` | How often to check the TLS files and tokens file for changes; `0s` is off. See [Reloading](security.md#reloading-certificates-and-tokens) |
 | `server.trusted_proxies` | `BEACON_SERVER_TRUSTED_PROXIES` (comma-separated) | `[]` | Addresses or CIDR ranges of proxies whose `X-Forwarded-For` gives the client address for [rate limits](security.md#rate-limits) |
 | `server.node_id` | `BEACON_SERVER_NODE_ID` | `""` | Names this node among those sharing PostgreSQL, such as its pod name; empty picks a random ID at every start |
+| `server.advertise_address` | `BEACON_SERVER_ADVERTISE_ADDRESS` | `""` | Host and port others use to reach this node's HTTP API, shown in [`GET /api/v1/nodes`](http-api.md#get-apiv1nodes); set it behind NAT, in a container or with a wildcard host. Empty shows the listen address |
 | `grpc.port` | `BEACON_GRPC_PORT` | `0` | Port of the [gRPC API](grpc-api.md), on `server.host`; `0` is off |
 | `tls.cert_file` | `BEACON_TLS_CERT_FILE` | `""` | PEM certificate chain to serve HTTPS with; see [TLS](security.md#tls) |
 | `tls.key_file` | `BEACON_TLS_KEY_FILE` | `""` | PEM private key for `tls.cert_file` |

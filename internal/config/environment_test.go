@@ -17,6 +17,7 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 	test.Setenv("BEACON_SERVER_MAX_REQUEST_BODY_BYTES", "1024")
 	test.Setenv("BEACON_SERVER_RELOAD_INTERVAL", "30s")
 	test.Setenv("BEACON_SERVER_TRUSTED_PROXIES", "10.0.0.0/8, ,fd00::/8")
+	test.Setenv("BEACON_SERVER_ADVERTISE_ADDRESS", "beacon-0.beacon:8080")
 	test.Setenv("BEACON_TLS_CERT_FILE", "/etc/beacon/tls/cert.pem")
 	test.Setenv("BEACON_TLS_KEY_FILE", "/etc/beacon/tls/key.pem")
 	test.Setenv("BEACON_TLS_CLIENT_CA_FILE", "/etc/beacon/tls/clients.pem")
@@ -54,6 +55,7 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 			MaxRequestBodyBytes: 1024,
 			ReloadInterval:      30 * time.Second,
 			TrustedProxies:      []string{"10.0.0.0/8", "fd00::/8"},
+			AdvertiseAddress:    "beacon-0.beacon:8080",
 		},
 		TLS: TLSConfig{
 			CertFile:     "/etc/beacon/tls/cert.pem",
