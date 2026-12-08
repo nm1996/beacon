@@ -137,8 +137,10 @@ No request body.
 Lists the live Beacon nodes sharing this node's storage, sorted by ID; with the memory backend, only this one. With [authentication](security.md#authentication) on it needs the `manage` permission.
 
 ```json
-[{ "id": "beacon-0", "address": "0.0.0.0:8080", "version": "v0.3.0", "started_at": "2026-11-23T09:00:00Z", "last_seen": "2026-11-23T10:00:05Z" }]
+[{ "id": "beacon-0", "address": "beacon-0.beacon:8080", "version": "v0.4.0", "started_at": "2026-11-23T09:00:00Z", "last_seen": "2026-11-23T10:00:05Z" }]
 ```
+
+`address` is the node's [`server.advertise_address`](configuration.md), or its listen address, such as `0.0.0.0:8080`, when that is not set.
 
 ## `GET /health`
 

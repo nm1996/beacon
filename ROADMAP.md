@@ -56,6 +56,8 @@ decisions in the [design records](docs/design/README.md).
 - [x] Instances come back within one heartbeat interval after a PostgreSQL outage, instead of one interval per node
 - [x] `GET /ready`, a readiness check that fails while PostgreSQL is unreachable
 
+- [x] An advertised address for each node, `server.advertise_address`, for `GET /api/v1/nodes` behind NAT
+
 **Next**
 
 - [ ] A `Watch` RPC that pushes changes instead of polling

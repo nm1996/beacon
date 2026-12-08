@@ -19,6 +19,12 @@ Add an entry under **Unreleased** in the same pull request as the change.
   restart would not help a node that recovers on its own. Like `/health`,
   it needs no token. This answers an open question of the simulation.
 
+- `server.advertise_address` (`BEACON_SERVER_ADVERTISE_ADDRESS`): the host
+  and port others use to reach a node's HTTP API, which `GET /api/v1/nodes`
+  shows as the node's `address`. Without it the listen address is shown, as
+  before, which behind NAT, in a container or on `0.0.0.0` is not one
+  anybody else can use. It must be `host:port`.
+
 ### Changed
 
 - HTTP and gRPC authentication now share one implementation,

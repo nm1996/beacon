@@ -52,6 +52,10 @@ trusted_proxies = []
 # Names this node among those sharing PostgreSQL, such as its pod name.
 # Empty picks a random ID at every start.
 node_id = ""
+# Host and port others use to reach this node's HTTP API, shown in
+# GET /api/v1/nodes, such as "beacon-0.beacon:8080". Set it behind NAT, in a
+# container or with a wildcard host. Empty shows the listen address.
+advertise_address = ""
 
 [tls]
 # Serve HTTPS instead of plain HTTP. Set both files to turn TLS on, or leave

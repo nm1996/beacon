@@ -126,6 +126,10 @@ func TestLoadFailures(t *testing.T) {
 		{name: "address length over 253", content: "[registry]\nmax_address_length = 254", wantErr: []string{"registry.max_address_length must be between 1 and 253, got 254"}},
 		{name: "zero body limit", content: "[server]\nmax_request_body_bytes = 0", wantErr: []string{"server.max_request_body_bytes"}},
 		{name: "sub-second reload interval", content: "[server]\nreload_interval = \"500ms\"", wantErr: []string{"server.reload_interval must be 0s (off) or at least 1s"}},
+		{name: "advertise address without port", content: "[server]\nadvertise_address = \"beacon-0\"", wantErr: []string{"server.advertise_address must be host:port"}},
+		{name: "advertise address without host", content: "[server]\nadvertise_address = \":8080\"", wantErr: []string{"server.advertise_address must name a host"}},
+		{name: "advertise address with a URL", content: "[server]\nadvertise_address = \"http://beacon:8080\"", wantErr: []string{"server.advertise_address"}},
+		{name: "advertise address port out of range", content: "[server]\nadvertise_address = \"beacon:0\"", wantErr: []string{"server.advertise_address must end in a port between 1 and 65535"}},
 		{name: "negative reload interval", content: "[server]\nreload_interval = \"-1s\"", wantErr: []string{"server.reload_interval"}},
 		{name: "unknown log level", content: "[logging]\nlevel = \"verbose\"", wantErr: []string{"logging.level"}},
 		{name: "unknown log format", content: "[logging]\nformat = \"xml\"", wantErr: []string{"logging.format"}},
@@ -372,5 +376,30 @@ func TestCacheAndFlushDelaysTogetherFitTheTTL(t *testing.T) {
 	settings.Registry.CacheTTL = 6 * time.Second
 	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "together must be at most") {
 		t.Errorf("expected 6s + 5s to be refused, got %v", err)
+	}
+}
+
+func TestAdvertisedAddr(t *testing.T) {
+	tests := map[string]struct {
+		advertise string
+		want      string
+	}{
+		"listen address when unset": {want: "0.0.0.0:8080"},
+		"host name":                 {advertise: "beacon-0.beacon:8080", want: "beacon-0.beacon:8080"},
+		"IPv6":                      {advertise: "[2001:db8::5]:9090", want: "[2001:db8::5]:9090"},
+	}
+
+	for name, tt := range tests {
+		settings := Default()
+		settings.Server.Host = "0.0.0.0"
+		settings.Server.AdvertiseAddress = tt.advertise
+
+		if err := settings.Validate(); err != nil {
+			t.Errorf("%s: expected valid settings, got %v", name, err)
+		}
+
+		if got := settings.Server.AdvertisedAddr(); got != tt.want {
+			t.Errorf("%s: expected %q, got %q", name, tt.want, got)
+		}
 	}
 }
