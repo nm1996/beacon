@@ -1,0 +1,22 @@
+# Temporary: generates the gRPC code for the Watch RPC on this branch, since
+# the session that wrote it has no protoc. Removed before review.
+name: Generate proto code (temporary)
+
+on:
+  push:
+    branches: [feat/watch-rpc]
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise run proto
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated
+          path: api/beacon/v1/*.go
