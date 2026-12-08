@@ -50,7 +50,7 @@ decisions in the [design records](docs/design/README.md).
 - [x] [Guarantees and failure behavior](docs/guides/guarantees.md) written down, and the README split into [guides](README.md#documentation)
 - [x] Integration tests with two nodes over a real PostgreSQL database
 
-**Unreleased**
+**v0.4.0**
 
 - [x] A local end-to-end [simulation](simulation/README.md): two nodes over PostgreSQL behind a load balancer, application services, and scenarios that kill instances, nodes and the database, with reports in Git
 - [x] Instances come back within one heartbeat interval after a PostgreSQL outage, instead of one interval per node

@@ -9,6 +9,15 @@ Add an entry under **Unreleased** in the same pull request as the change.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+Upgrading from 0.3.0 needs no changes: the configuration stays compatible,
+and the new settings, `server.advertise_address` and
+`grpc.watch_interval`, have defaults that keep 0.3.0's behavior. Two
+authentication details changed for both transports, as described under
+Changed: the `Bearer` scheme is accepted in any letter case over gRPC too,
+and a repeated `Authorization` header is refused over HTTP too.
+
 ### Added
 
 - `GET /ready`, a readiness check. It answers `200` when the node can reach
@@ -376,7 +385,8 @@ HTTP API.
   operations, registered and expired instances and the running build,
   controlled by `metrics.enabled` (`BEACON_METRICS_ENABLED`).
 
-[Unreleased]: https://github.com/nm1996/beacon/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nm1996/beacon/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nm1996/beacon/releases/tag/v0.4.0
 [0.3.0]: https://github.com/nm1996/beacon/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nm1996/beacon/releases/tag/v0.2.0
 [0.1.0]: https://github.com/nm1996/beacon/releases/tag/v0.1.0
