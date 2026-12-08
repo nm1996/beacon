@@ -16,6 +16,7 @@ detail.
 | Input validation with clear `400` responses, and JSON errors with stable codes | [HTTP API](http-api.md) |
 | A versioned API under `/api/v1` | [Versioning](../../README.md#versioning) |
 | An optional gRPC API alongside HTTP | [gRPC API](grpc-api.md) |
+| A gRPC `Watch` stream that pushes changes instead of polling | [gRPC API](grpc-api.md#watching-for-changes) |
 
 ## Go client
 

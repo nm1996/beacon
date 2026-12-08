@@ -33,6 +33,17 @@ Add an entry under **Unreleased** in the same pull request as the change.
   `Idempotency-Key` to each, so failover never registers an instance twice.
   This answers an open question of the simulation.
 
+- A `Watch` RPC on the gRPC API. It streams a snapshot of the live
+  instances of one name, or of every name, and then every change, instead
+  of the client polling `ListInstances`. Changes through the node arrive at
+  once, others and expiries within `grpc.watch_interval`
+  (`BEACON_GRPC_WATCH_INTERVAL`, default `1s`). Each node lists every
+  watched name once per interval, however many streams watch it. Beacon
+  ends streams with `UNAVAILABLE` on shutdown, when a client falls 64
+  messages behind, or when its storage has been unreadable for longer than
+  the TTL. See [design record 0011](docs/design/0011-watch.md) and
+  [Watching for changes](docs/guides/grpc-api.md#watching-for-changes).
+
 ### Changed
 
 - HTTP and gRPC authentication now share one implementation,

@@ -54,15 +54,12 @@ decisions in the [design records](docs/design/README.md).
 
 - [x] A local end-to-end [simulation](simulation/README.md): two nodes over PostgreSQL behind a load balancer, application services, and scenarios that kill instances, nodes and the database, with reports in Git
 - [x] Instances come back within one heartbeat interval after a PostgreSQL outage, instead of one interval per node
+- [x] One authentication core shared by the HTTP and gRPC transports
 - [x] `GET /ready`, a readiness check that fails while PostgreSQL is unreachable
-
 - [x] An advertised address for each node, `server.advertise_address`, for `GET /api/v1/nodes` behind NAT
-
 - [x] A list of Beacon URLs in the Go client, `client.WithFailoverURLs`, as failover without a load balancer
+- [x] A `Watch` RPC that pushes changes instead of polling
 
 **Next**
 
-- [ ] A `Watch` RPC that pushes changes instead of polling
-- [ ] One authentication core shared by the HTTP and gRPC transports
-- [ ] An advertised address for each node, for `GET /api/v1/nodes` behind NAT
-- [ ] A list of Beacon URLs in the Go client, as failover without a load balancer (an open question of the [simulation](simulation/README.md#open-questions))
+- [ ] `Watch` over HTTP, as server-sent events, so the Go client's `Resolver` can stop polling (an open question of [design record 0011](docs/design/0011-watch.md#open-questions))

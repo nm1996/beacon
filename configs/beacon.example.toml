@@ -148,6 +148,10 @@ heartbeat_flush_interval = "1s"
 # Port of the gRPC API, on server.host, with the same TLS, authentication and
 # rate limits as HTTP. 0 is off.
 port = 0
+# How often each node lists the instances a Watch stream follows. Changes
+# through the node arrive at once, others and expiries within this interval.
+# Between 100ms and registry.service_ttl.
+watch_interval = "1s"
 
 [metrics]
 # Serve Prometheus metrics at GET /metrics on the API port.
