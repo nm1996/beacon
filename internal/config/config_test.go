@@ -130,6 +130,9 @@ func TestLoadFailures(t *testing.T) {
 		{name: "advertise address without host", content: "[server]\nadvertise_address = \":8080\"", wantErr: []string{"server.advertise_address must name a host"}},
 		{name: "advertise address with a URL", content: "[server]\nadvertise_address = \"http://beacon:8080\"", wantErr: []string{"server.advertise_address"}},
 		{name: "advertise address port out of range", content: "[server]\nadvertise_address = \"beacon:0\"", wantErr: []string{"server.advertise_address must end in a port between 1 and 65535"}},
+
+		{name: "watch interval too short", content: "[grpc]\nwatch_interval = \"10ms\"", wantErr: []string{"grpc.watch_interval must be between 100ms and registry.service_ttl"}},
+		{name: "watch interval over the TTL", content: "[grpc]\nwatch_interval = \"1m\"", wantErr: []string{"grpc.watch_interval"}},
 		{name: "negative reload interval", content: "[server]\nreload_interval = \"-1s\"", wantErr: []string{"server.reload_interval"}},
 		{name: "unknown log level", content: "[logging]\nlevel = \"verbose\"", wantErr: []string{"logging.level"}},
 		{name: "unknown log format", content: "[logging]\nformat = \"xml\"", wantErr: []string{"logging.format"}},

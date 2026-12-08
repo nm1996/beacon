@@ -541,6 +541,118 @@ func (x *ListInstancesResponse) GetNextPageToken() string {
 	return ""
 }
 
+// WatchRequest selects the instances to watch.
+type WatchRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional. Only instances with this name; empty watches every instance.
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchRequest) Reset() {
+	*x = WatchRequest{}
+	mi := &file_beacon_v1_registry_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchRequest) ProtoMessage() {}
+
+func (x *WatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_beacon_v1_registry_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchRequest.ProtoReflect.Descriptor instead.
+func (*WatchRequest) Descriptor() ([]byte, []int) {
+	return file_beacon_v1_registry_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *WatchRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// WatchResponse is a snapshot or a change.
+type WatchResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True on the first message, whose added lists every live instance and
+	// whose removed is empty. Clients replace what they hold with it.
+	Snapshot bool `protobuf:"varint,1,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	// Instances that became live, sorted by ID.
+	Added []*Instance `protobuf:"bytes,2,rep,name=added,proto3" json:"added,omitempty"`
+	// IDs of instances that are gone: unregistered, expired or removed,
+	// sorted.
+	Removed       []string `protobuf:"bytes,3,rep,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchResponse) Reset() {
+	*x = WatchResponse{}
+	mi := &file_beacon_v1_registry_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchResponse) ProtoMessage() {}
+
+func (x *WatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_beacon_v1_registry_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchResponse.ProtoReflect.Descriptor instead.
+func (*WatchResponse) Descriptor() ([]byte, []int) {
+	return file_beacon_v1_registry_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *WatchResponse) GetSnapshot() bool {
+	if x != nil {
+		return x.Snapshot
+	}
+	return false
+}
+
+func (x *WatchResponse) GetAdded() []*Instance {
+	if x != nil {
+		return x.Added
+	}
+	return nil
+}
+
+func (x *WatchResponse) GetRemoved() []string {
+	if x != nil {
+		return x.Removed
+	}
+	return nil
+}
+
 var File_beacon_v1_registry_proto protoreflect.FileDescriptor
 
 const file_beacon_v1_registry_proto_rawDesc = "" +
@@ -575,13 +687,20 @@ const file_beacon_v1_registry_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"r\n" +
 	"\x15ListInstancesResponse\x121\n" +
 	"\tinstances\x18\x01 \x03(\v2\x13.beacon.v1.InstanceR\tinstances\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xbd\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\"\n" +
+	"\fWatchRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"p\n" +
+	"\rWatchResponse\x12\x1a\n" +
+	"\bsnapshot\x18\x01 \x01(\bR\bsnapshot\x12)\n" +
+	"\x05added\x18\x02 \x03(\v2\x13.beacon.v1.InstanceR\x05added\x12\x18\n" +
+	"\aremoved\x18\x03 \x03(\tR\aremoved2\xfb\x02\n" +
 	"\x0fRegistryService\x12C\n" +
 	"\bRegister\x12\x1a.beacon.v1.RegisterRequest\x1a\x1b.beacon.v1.RegisterResponse\x12F\n" +
 	"\tHeartbeat\x12\x1b.beacon.v1.HeartbeatRequest\x1a\x1c.beacon.v1.HeartbeatResponse\x12I\n" +
 	"\n" +
 	"Unregister\x12\x1c.beacon.v1.UnregisterRequest\x1a\x1d.beacon.v1.UnregisterResponse\x12R\n" +
-	"\rListInstances\x12\x1f.beacon.v1.ListInstancesRequest\x1a .beacon.v1.ListInstancesResponseB1Z/github.com/nm1996/beacon/api/beacon/v1;beaconv1b\x06proto3"
+	"\rListInstances\x12\x1f.beacon.v1.ListInstancesRequest\x1a .beacon.v1.ListInstancesResponse\x12<\n" +
+	"\x05Watch\x12\x17.beacon.v1.WatchRequest\x1a\x18.beacon.v1.WatchResponse0\x01B1Z/github.com/nm1996/beacon/api/beacon/v1;beaconv1b\x06proto3"
 
 var (
 	file_beacon_v1_registry_proto_rawDescOnce sync.Once
@@ -595,7 +714,7 @@ func file_beacon_v1_registry_proto_rawDescGZIP() []byte {
 	return file_beacon_v1_registry_proto_rawDescData
 }
 
-var file_beacon_v1_registry_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_beacon_v1_registry_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_beacon_v1_registry_proto_goTypes = []any{
 	(*Instance)(nil),              // 0: beacon.v1.Instance
 	(*RegisterRequest)(nil),       // 1: beacon.v1.RegisterRequest
@@ -606,26 +725,31 @@ var file_beacon_v1_registry_proto_goTypes = []any{
 	(*UnregisterResponse)(nil),    // 6: beacon.v1.UnregisterResponse
 	(*ListInstancesRequest)(nil),  // 7: beacon.v1.ListInstancesRequest
 	(*ListInstancesResponse)(nil), // 8: beacon.v1.ListInstancesResponse
-	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 10: google.protobuf.Duration
+	(*WatchRequest)(nil),          // 9: beacon.v1.WatchRequest
+	(*WatchResponse)(nil),         // 10: beacon.v1.WatchResponse
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 12: google.protobuf.Duration
 }
 var file_beacon_v1_registry_proto_depIdxs = []int32{
-	9,  // 0: beacon.v1.Instance.last_heartbeat:type_name -> google.protobuf.Timestamp
-	10, // 1: beacon.v1.RegisterResponse.ttl:type_name -> google.protobuf.Duration
+	11, // 0: beacon.v1.Instance.last_heartbeat:type_name -> google.protobuf.Timestamp
+	12, // 1: beacon.v1.RegisterResponse.ttl:type_name -> google.protobuf.Duration
 	0,  // 2: beacon.v1.ListInstancesResponse.instances:type_name -> beacon.v1.Instance
-	1,  // 3: beacon.v1.RegistryService.Register:input_type -> beacon.v1.RegisterRequest
-	3,  // 4: beacon.v1.RegistryService.Heartbeat:input_type -> beacon.v1.HeartbeatRequest
-	5,  // 5: beacon.v1.RegistryService.Unregister:input_type -> beacon.v1.UnregisterRequest
-	7,  // 6: beacon.v1.RegistryService.ListInstances:input_type -> beacon.v1.ListInstancesRequest
-	2,  // 7: beacon.v1.RegistryService.Register:output_type -> beacon.v1.RegisterResponse
-	4,  // 8: beacon.v1.RegistryService.Heartbeat:output_type -> beacon.v1.HeartbeatResponse
-	6,  // 9: beacon.v1.RegistryService.Unregister:output_type -> beacon.v1.UnregisterResponse
-	8,  // 10: beacon.v1.RegistryService.ListInstances:output_type -> beacon.v1.ListInstancesResponse
-	7,  // [7:11] is the sub-list for method output_type
-	3,  // [3:7] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	0,  // 3: beacon.v1.WatchResponse.added:type_name -> beacon.v1.Instance
+	1,  // 4: beacon.v1.RegistryService.Register:input_type -> beacon.v1.RegisterRequest
+	3,  // 5: beacon.v1.RegistryService.Heartbeat:input_type -> beacon.v1.HeartbeatRequest
+	5,  // 6: beacon.v1.RegistryService.Unregister:input_type -> beacon.v1.UnregisterRequest
+	7,  // 7: beacon.v1.RegistryService.ListInstances:input_type -> beacon.v1.ListInstancesRequest
+	9,  // 8: beacon.v1.RegistryService.Watch:input_type -> beacon.v1.WatchRequest
+	2,  // 9: beacon.v1.RegistryService.Register:output_type -> beacon.v1.RegisterResponse
+	4,  // 10: beacon.v1.RegistryService.Heartbeat:output_type -> beacon.v1.HeartbeatResponse
+	6,  // 11: beacon.v1.RegistryService.Unregister:output_type -> beacon.v1.UnregisterResponse
+	8,  // 12: beacon.v1.RegistryService.ListInstances:output_type -> beacon.v1.ListInstancesResponse
+	10, // 13: beacon.v1.RegistryService.Watch:output_type -> beacon.v1.WatchResponse
+	9,  // [9:14] is the sub-list for method output_type
+	4,  // [4:9] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_beacon_v1_registry_proto_init() }
@@ -639,7 +763,7 @@ func file_beacon_v1_registry_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_beacon_v1_registry_proto_rawDesc), len(file_beacon_v1_registry_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

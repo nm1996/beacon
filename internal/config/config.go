@@ -250,6 +250,10 @@ type GRPCConfig struct {
 	// default, turns it off. It uses the same TLS, authentication and rate
 	// limits as the HTTP API.
 	Port int `toml:"port"`
+	// WatchInterval is how often each node lists the instances of every
+	// name a Watch stream follows. Changes through the node arrive at once,
+	// changes through other nodes and expiries within this interval.
+	WatchInterval time.Duration `toml:"watch_interval"`
 }
 
 // MetricsConfig controls the Prometheus endpoint.
@@ -296,6 +300,9 @@ func Default() Config {
 			RegistrationBurst:      200,
 			AuthFailuresPerSecond:  1,
 			AuthFailureBurst:       20,
+		},
+		GRPC: GRPCConfig{
+			WatchInterval: time.Second,
 		},
 		Metrics: MetricsConfig{
 			Enabled: true,
@@ -367,6 +374,8 @@ func (config Config) Validate() error {
 	check(server.Port >= 1 && server.Port <= 65535, "server.port must be between 1 and 65535, got %d", server.Port)
 	check(config.GRPC.Port >= 0 && config.GRPC.Port <= 65535, "grpc.port must be 0 (off) or between 1 and 65535, got %d", config.GRPC.Port)
 	check(config.GRPC.Port == 0 || config.GRPC.Port != server.Port, "grpc.port must differ from server.port, both are %d", server.Port)
+	check(config.GRPC.WatchInterval >= 100*time.Millisecond && config.GRPC.WatchInterval <= config.Registry.ServiceTTL,
+		"grpc.watch_interval must be between 100ms and registry.service_ttl (%s), got %s", config.Registry.ServiceTTL, config.GRPC.WatchInterval)
 	check(server.ReadTimeout > 0, "server.read_timeout must be positive, got %s", server.ReadTimeout)
 	check(server.WriteTimeout > 0, "server.write_timeout must be positive, got %s", server.WriteTimeout)
 	check(server.IdleTimeout > 0, "server.idle_timeout must be positive, got %s", server.IdleTimeout)

@@ -35,6 +35,7 @@ import (
 	"github.com/nm1996/beacon/internal/auth"
 	"github.com/nm1996/beacon/internal/discovery"
 	"github.com/nm1996/beacon/internal/ratelimit"
+	"github.com/nm1996/beacon/internal/watch"
 )
 
 // errorDomain is the domain of every google.rpc.ErrorInfo Beacon sends.
@@ -79,6 +80,8 @@ type Config struct {
 	// AuthFailed, if not nil, is called with the reason a call was refused:
 	// missing, invalid or forbidden.
 	AuthFailed func(reason string)
+	// Watches serves the Watch RPC. Nil answers it with UNIMPLEMENTED.
+	Watches *watch.Hub
 }
 
 // permissions maps each RegistryService method to the permission it needs.
@@ -87,6 +90,7 @@ var permissions = map[string]auth.Permission{
 	beaconv1.RegistryService_Heartbeat_FullMethodName:     auth.PermissionRegister,
 	beaconv1.RegistryService_Unregister_FullMethodName:    auth.PermissionRegister,
 	beaconv1.RegistryService_ListInstances_FullMethodName: auth.PermissionDiscover,
+	beaconv1.RegistryService_Watch_FullMethodName:         auth.PermissionDiscover,
 }
 
 // NewServer returns a gRPC server with the registry service, the standard
@@ -101,7 +105,10 @@ func NewServer(service Discovery, logger *slog.Logger, config Config) *grpc.Serv
 		RateLimited:   config.RateLimited,
 	})}
 
-	options := []grpc.ServerOption{grpc.ChainUnaryInterceptor(server.observe, server.authorize)}
+	options := []grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(server.observe, server.authorize),
+		grpc.ChainStreamInterceptor(server.observeStream, server.authorizeStream),
+	}
 	if config.TLS != nil {
 		options = append(options, grpc.Creds(config.TLS))
 	}
@@ -160,6 +167,48 @@ func (server *registryServer) authorize(ctx context.Context, request any, info *
 	}
 
 	return handler(context.WithValue(ctx, callerKey{}, caller), request)
+}
+
+// observeStream reports every stream to Config.Observe when it ends, with
+// how long it was open.
+func (server *registryServer) observeStream(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	started := time.Now()
+	err := handler(service, stream)
+
+	if server.config.Observe != nil {
+		server.config.Observe(info.FullMethod, status.Code(err), time.Since(started))
+	}
+
+	return err
+}
+
+// authorizeStream checks the credentials of streams to RegistryService as
+// authorize does for unary calls.
+func (server *registryServer) authorizeStream(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	permission, protected := permissions[info.FullMethod]
+	if !protected {
+		return handler(service, stream)
+	}
+
+	caller, err := server.check(stream.Context(), info.FullMethod, permission)
+	if err != nil {
+		return err
+	}
+
+	return handler(service, &callerStream{ServerStream: stream, ctx: context.WithValue(stream.Context(), callerKey{}, caller)})
+}
+
+// callerStream is a stream whose context carries the caller.
+type callerStream struct {
+	grpc.ServerStream
+
+	// ctx is fixed for the stream's life, as grpc.ServerStream's own is.
+	ctx context.Context
+}
+
+// Context returns the stream's context with the caller.
+func (stream *callerStream) Context() context.Context {
+	return stream.ctx
 }
 
 // check asks the Gate whether the call in ctx to method may do what
@@ -294,16 +343,75 @@ func (server *registryServer) ListInstances(ctx context.Context, request *beacon
 	}
 
 	for _, instance := range instances {
-		response.Instances = append(response.Instances, &beaconv1.Instance{
-			Id:            instance.ID,
-			Name:          instance.Name,
-			Address:       instance.Address,
-			Port:          int32(instance.Port), //nolint:gosec // ports are validated to 1-65535
-			LastHeartbeat: timestamppb.New(instance.LastHeartbeat),
-		})
+		response.Instances = append(response.Instances, instanceMessage(instance))
 	}
 
 	return response, nil
+}
+
+// Watch sends a snapshot of the live instances named in request, or of
+// every live instance, and then every change, until the client cancels or
+// the Hub ends the subscription. See design record 0011.
+func (server *registryServer) Watch(request *beaconv1.WatchRequest, stream grpc.ServerStreamingServer[beaconv1.WatchResponse]) error {
+	if server.config.Watches == nil {
+		return status.Error(codes.Unimplemented, "Watch is not enabled on this node")
+	}
+
+	subscription, err := server.config.Watches.Subscribe(request.GetName())
+	if err != nil {
+		return watchError(err)
+	}
+	defer subscription.Close()
+
+	ctx := stream.Context()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-subscription.Done():
+			return watchError(subscription.Err())
+		case event := <-subscription.Events():
+			if err := stream.Send(watchResponse(event)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// watchResponse converts a watch event to its message.
+func watchResponse(event watch.Event) *beaconv1.WatchResponse {
+	response := &beaconv1.WatchResponse{Snapshot: event.Snapshot, Removed: event.Removed}
+
+	for _, instance := range event.Added {
+		response.Added = append(response.Added, instanceMessage(instance))
+	}
+
+	return response
+}
+
+// watchError maps why a subscription ended to UNAVAILABLE, with a reason
+// telling clients that reconnecting is the answer.
+func watchError(err error) error {
+	switch {
+	case err == nil, errors.Is(err, watch.ErrClosed):
+		return errorWithReason(codes.Unavailable, "shutting_down", "Beacon is shutting down; reconnect to another node")
+	case errors.Is(err, watch.ErrTooSlow):
+		return errorWithReason(codes.Unavailable, "watch_too_slow", "The stream fell too far behind; reconnect for a new snapshot")
+	default:
+		return errorWithReason(codes.Unavailable, "storage_unavailable", "Beacon cannot read its storage backend; reconnect later")
+	}
+}
+
+// instanceMessage converts an instance to its message.
+func instanceMessage(instance discovery.Instance) *beaconv1.Instance {
+	return &beaconv1.Instance{
+		Id:            instance.ID,
+		Name:          instance.Name,
+		Address:       instance.Address,
+		Port:          int32(instance.Port), //nolint:gosec // ports are validated to 1-65535
+		LastHeartbeat: timestamppb.New(instance.LastHeartbeat),
+	}
 }
 
 // discoveryError maps an error from the discovery layer to a status with

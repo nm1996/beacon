@@ -33,6 +33,7 @@ import (
 	"github.com/nm1996/beacon/internal/registry/heartbeats"
 	"github.com/nm1996/beacon/internal/registry/memory"
 	"github.com/nm1996/beacon/internal/registry/postgres"
+	"github.com/nm1996/beacon/internal/watch"
 )
 
 // Components are the connected parts of a Beacon server.
@@ -58,6 +59,12 @@ type Components struct {
 	// nil when grpc.port is 0.
 	GRPC     *grpc.Server
 	GRPCAddr string
+
+	// Watches serves the Watch RPC's subscriptions, when gRPC is on. The
+	// caller closes it before stopping GRPC, so open streams end at once
+	// instead of holding the graceful stop up. It is nil otherwise, and
+	// closing nil does nothing.
+	Watches *watch.Hub
 
 	// Membership records this node among those sharing the storage backend
 	// and divides the rate limits by their number. The caller joins it
@@ -126,6 +133,10 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 
 	// Outside the metrics, so they count the lookups that reach the backend.
 	registry = cache.New(registry, settings.Registry.CacheTTL)
+
+	// Writes through this node wake the Watch feeds, once there are any.
+	var watches *watch.Hub
+	registry = watch.Notifying(registry, func() { watches.Wake() })
 
 	var reloaded func(result string)
 	if observer != nil {
@@ -230,7 +241,11 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 
 	var grpcServer *grpc.Server
 	if settings.GRPC.Port != 0 {
-		grpcServer = newGRPCServer(service, logger, store, settings, observer, failed, rateLimited, registrationLimit, failureLimit)
+		watches = watch.New(func(ctx context.Context, name string) ([]discovery.Instance, error) {
+			return service.List(ctx, discovery.ListQuery{Name: name})
+		}, watch.Config{Interval: settings.GRPC.WatchInterval, StaleAfter: settings.Registry.ServiceTTL}, logger)
+
+		grpcServer = newGRPCServer(service, logger, store, settings, observer, failed, rateLimited, registrationLimit, failureLimit, watches)
 	}
 
 	built = true
@@ -242,6 +257,7 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 		Heartbeats:  batched,
 		GRPC:        grpcServer,
 		GRPCAddr:    net.JoinHostPort(settings.Server.Host, strconv.Itoa(settings.GRPC.Port)),
+		Watches:     watches,
 		Membership:  membership,
 		closers:     []func(){closeRegistry},
 	}, nil
@@ -258,12 +274,14 @@ func newGRPCServer(
 	observer *metrics.Metrics,
 	failed, rateLimited func(string),
 	registrationLimit, failureLimit *ratelimit.Limiter,
+	watches *watch.Hub,
 ) *grpc.Server {
 	config := grpcapi.Config{
 		RegistrationLimit: registrationLimit,
 		FailureLimit:      failureLimit,
 		RateLimited:       rateLimited,
 		AuthFailed:        failed,
+		Watches:           watches,
 	}
 
 	if settings.Auth.Enabled {

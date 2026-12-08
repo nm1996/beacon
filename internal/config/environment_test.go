@@ -35,6 +35,7 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 	test.Setenv("BEACON_RATE_LIMIT_REGISTRATION_BURST", "7")
 	test.Setenv("BEACON_RATE_LIMIT_AUTH_FAILURES_PER_SECOND", "0.5")
 	test.Setenv("BEACON_RATE_LIMIT_AUTH_FAILURE_BURST", "3")
+	test.Setenv("BEACON_GRPC_WATCH_INTERVAL", "250ms")
 	test.Setenv("BEACON_METRICS_ENABLED", "false")
 	test.Setenv("BEACON_LOGGING_LEVEL", "debug")
 	test.Setenv("BEACON_LOGGING_FORMAT", "text")
@@ -83,6 +84,9 @@ func TestLoadAppliesEveryEnvironmentVariable(test *testing.T) {
 			RegistrationBurst:      7,
 			AuthFailuresPerSecond:  0.5,
 			AuthFailureBurst:       3,
+		},
+		GRPC: GRPCConfig{
+			WatchInterval: 250 * time.Millisecond,
 		},
 		Metrics: MetricsConfig{
 			Enabled: false,

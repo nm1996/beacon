@@ -26,6 +26,7 @@ const (
 	RegistryService_Heartbeat_FullMethodName     = "/beacon.v1.RegistryService/Heartbeat"
 	RegistryService_Unregister_FullMethodName    = "/beacon.v1.RegistryService/Unregister"
 	RegistryService_ListInstances_FullMethodName = "/beacon.v1.RegistryService/ListInstances"
+	RegistryService_Watch_FullMethodName         = "/beacon.v1.RegistryService/Watch"
 )
 
 // RegistryServiceClient is the client API for RegistryService service.
@@ -49,6 +50,18 @@ type RegistryServiceClient interface {
 	// ListInstances returns live instances, one page at a time, sorted by
 	// ID. Needs the discover permission.
 	ListInstances(ctx context.Context, in *ListInstancesRequest, opts ...grpc.CallOption) (*ListInstancesResponse, error)
+	// Watch streams the live instances and every later change to them,
+	// instead of polling ListInstances. The first message is a snapshot of
+	// every live instance; each later one lists what was added and removed
+	// since the message before. Changes made through any Beacon node arrive
+	// within grpc.watch_interval, those made through this node at once.
+	//
+	// The stream stays open until the client cancels it. Beacon ends it with
+	// UNAVAILABLE when it shuts down, when it cannot read its storage for
+	// longer than the instance TTL, or when the client reads too slowly to
+	// keep up; reconnect then, and the new stream starts with a fresh
+	// snapshot. Needs the discover permission.
+	Watch(ctx context.Context, in *WatchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchResponse], error)
 }
 
 type registryServiceClient struct {
@@ -99,6 +112,25 @@ func (c *registryServiceClient) ListInstances(ctx context.Context, in *ListInsta
 	return out, nil
 }
 
+func (c *registryServiceClient) Watch(ctx context.Context, in *WatchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RegistryService_ServiceDesc.Streams[0], RegistryService_Watch_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchRequest, WatchResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RegistryService_WatchClient = grpc.ServerStreamingClient[WatchResponse]
+
 // RegistryServiceServer is the server API for RegistryService service.
 // All implementations must embed UnimplementedRegistryServiceServer
 // for forward compatibility.
@@ -120,6 +152,18 @@ type RegistryServiceServer interface {
 	// ListInstances returns live instances, one page at a time, sorted by
 	// ID. Needs the discover permission.
 	ListInstances(context.Context, *ListInstancesRequest) (*ListInstancesResponse, error)
+	// Watch streams the live instances and every later change to them,
+	// instead of polling ListInstances. The first message is a snapshot of
+	// every live instance; each later one lists what was added and removed
+	// since the message before. Changes made through any Beacon node arrive
+	// within grpc.watch_interval, those made through this node at once.
+	//
+	// The stream stays open until the client cancels it. Beacon ends it with
+	// UNAVAILABLE when it shuts down, when it cannot read its storage for
+	// longer than the instance TTL, or when the client reads too slowly to
+	// keep up; reconnect then, and the new stream starts with a fresh
+	// snapshot. Needs the discover permission.
+	Watch(*WatchRequest, grpc.ServerStreamingServer[WatchResponse]) error
 	mustEmbedUnimplementedRegistryServiceServer()
 }
 
@@ -141,6 +185,9 @@ func (UnimplementedRegistryServiceServer) Unregister(context.Context, *Unregiste
 }
 func (UnimplementedRegistryServiceServer) ListInstances(context.Context, *ListInstancesRequest) (*ListInstancesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListInstances not implemented")
+}
+func (UnimplementedRegistryServiceServer) Watch(*WatchRequest, grpc.ServerStreamingServer[WatchResponse]) error {
+	return status.Error(codes.Unimplemented, "method Watch not implemented")
 }
 func (UnimplementedRegistryServiceServer) mustEmbedUnimplementedRegistryServiceServer() {}
 func (UnimplementedRegistryServiceServer) testEmbeddedByValue()                         {}
@@ -235,6 +282,17 @@ func _RegistryService_ListInstances_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RegistryService_Watch_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(RegistryServiceServer).Watch(m, &grpc.GenericServerStream[WatchRequest, WatchResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RegistryService_WatchServer = grpc.ServerStreamingServer[WatchResponse]
+
 // RegistryService_ServiceDesc is the grpc.ServiceDesc for RegistryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -259,6 +317,12 @@ var RegistryService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _RegistryService_ListInstances_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Watch",
+			Handler:       _RegistryService_Watch_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "beacon/v1/registry.proto",
 }
