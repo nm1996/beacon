@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/nm1996/beacon/internal/access"
 	"github.com/nm1996/beacon/internal/ratelimit"
 )
 
@@ -15,9 +16,9 @@ import (
 // limit label of beacon_rate_limited_total.
 const (
 	// LimitRegistrations is the per-caller limit on new registrations.
-	LimitRegistrations = "registrations"
+	LimitRegistrations = access.LimitRegistrations
 	// LimitAuthFailures is the per-network limit on failed authentication.
-	LimitAuthFailures = "auth_failures"
+	LimitAuthFailures = access.LimitAuthFailures
 )
 
 // codeRateLimited is the error code of a request refused by a rate limit.
@@ -61,10 +62,10 @@ func clientNetwork(request *http.Request, proxies TrustedProxies) string {
 // caller, or the client network when authentication is off.
 func (handler *Handler) registrationKey(request *http.Request) string {
 	if identity, ok := identityFrom(request.Context()); ok {
-		return "caller:" + identity.ID
+		return access.IdentityKey(identity)
 	}
 
-	return "network:" + clientNetwork(request, handler.config.TrustedProxies)
+	return access.NetworkKey(clientNetwork(request, handler.config.TrustedProxies))
 }
 
 // limitRegistrations wraps next so each caller may register at most as

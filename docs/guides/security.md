@@ -179,9 +179,9 @@ On Windows, the `curl` that ships with Git and Windows uses Schannel, which reje
 
 ### Responses
 
-A request without a token or verified client certificate, with a malformed `Authorization` header, with a token Beacon does not accept, or with a certificate no entry names gets `401` with the code `unauthorized` and a `WWW-Authenticate: Bearer realm="beacon"` header. A known caller without the needed permission gets `403` with the code `forbidden`. Unknown paths and wrong methods still answer `404` and `405`, credentials or not.
+A request without a token or verified client certificate, with a malformed `Authorization` header (anything but one header of the form `Bearer <token>`, the scheme in any letter case), with a token Beacon does not accept, or with a certificate no entry names gets `401` with the code `unauthorized` and a `WWW-Authenticate: Bearer realm="beacon"` header. A known caller without the needed permission gets `403` with the code `forbidden`. Unknown paths and wrong methods still answer `404` and `405`, credentials or not.
 
-Refused requests are logged at `warn` level, with the caller's name when it is known (`caller`), or the certificate's names when no entry matched (`certificate_names`), and at `debug` level when no credentials were sent at all. Tokens themselves are never logged. Refusals are also counted in `beacon_auth_failures_total`; see [Metrics](operations.md#metrics).
+HTTP and [gRPC](grpc-api.md) calls are checked by the same code, so they are accepted and refused alike; gRPC answers `Unauthenticated` and `PermissionDenied` with the same reasons and messages. Refused requests on either transport are logged at `warn` level, with the caller's name when it is known (`caller`), or the certificate's names when no entry matched (`certificate_names`), and at `debug` level when no credentials were sent at all. Tokens themselves are never logged. Refusals are also counted in `beacon_auth_failures_total`; see [Metrics](operations.md#metrics).
 
 ## Rate limits
 

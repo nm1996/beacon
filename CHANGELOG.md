@@ -9,6 +9,16 @@ Add an entry under **Unreleased** in the same pull request as the change.
 
 ## [Unreleased]
 
+### Changed
+
+- HTTP and gRPC authentication now share one implementation,
+  `internal/access`, instead of two copies that had drifted apart. gRPC
+  refusals are now logged like HTTP ones, gRPC accepts the `Bearer` scheme
+  in any letter case, and gRPC clients get the same specific messages as
+  HTTP clients. A request with more than one `Authorization` header is now
+  refused as malformed over HTTP too, as it already was over gRPC. See
+  [design record 0010](docs/design/0010-shared-access-core.md).
+
 ### Fixed
 
 - After a PostgreSQL outage longer than the TTL, instances could take up to
