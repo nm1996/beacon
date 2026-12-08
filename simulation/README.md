@@ -455,3 +455,14 @@ run are in [reports/](reports/README.md).
   it is back, so a restart would not have helped. Readiness is a separate
   question, and `GET /ready` now answers it with `503 storage_unavailable`
   while the database is down.
+
+- ~~Should a client-side list of Beacon URLs, as failover without a load
+  balancer, become a roadmap item?~~ Done: `client.WithFailoverURLs` lists
+  the nodes, and the client moves to the next when one cannot be reached or
+  answers `502`, `503` or `504`. The simulation keeps using the load
+  balancer.
+- Is `GET /health` not checking PostgreSQL acceptable for orchestrators that
+  restart unhealthy containers? Scenario E shows what an operator sees:
+  `/health` stays `200` while every request that needs the database fails
+  with `500`, and the nodes recover on their own once it is back, so a
+  restart would not have helped.

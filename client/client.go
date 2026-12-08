@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,11 +60,22 @@ const (
 )
 
 // Client calls a Beacon server. It is safe for concurrent use.
+//
+// With WithFailoverURLs it knows several Beacon nodes and sends every
+// request to one of them, moving to the next when that one cannot be
+// reached.
 type Client struct {
-	baseURL    *url.URL
+	// endpoints are the base URLs of the Beacon nodes, the one given to New
+	// first. current is the index of the one requests go to.
+	endpoints []*url.URL
+	current   atomic.Int64
+
 	httpClient *http.Client
 	logger     *slog.Logger
 	token      string
+
+	// failoverURLs are WithFailoverURLs' arguments, parsed by New.
+	failoverURLs []string
 }
 
 // Option configures a Client.
@@ -101,10 +113,61 @@ func WithToken(token string) Option {
 	}
 }
 
+// WithFailoverURLs gives the client more Beacon nodes to use when the one
+// it is using cannot be reached, for Beacon nodes that share PostgreSQL but
+// have no load balancer in front of them. Each URL follows the rules of
+// New's baseURL.
+//
+// Requests go to one node at a time, starting with New's baseURL. When a
+// node cannot be reached, or answers 502, 503 or 504, the same request is
+// sent to the next node in order, until one answers or every node has been
+// tried; later requests then stay with the node that answered. Every node
+// is tried at most once per request. A definite answer, such as 404 or 429,
+// is never sent to another node.
+//
+// Resending is safe for every request the client makes: Register sends the
+// same Idempotency-Key to each node, heartbeats and lookups can be
+// repeated, and Unregister reports ErrNotFound if a node that could not
+// answer had already removed the instance, which a Lease ignores.
+func WithFailoverURLs(urls ...string) Option {
+	return func(client *Client) {
+		client.failoverURLs = append(client.failoverURLs, urls...)
+	}
+}
+
 // New returns a client for the Beacon server at baseURL, such as
 // "http://beacon:8080". baseURL may include a path prefix when Beacon is
 // served behind a proxy, as in "https://example.com/beacon".
 func New(baseURL string, options ...Option) (*Client, error) {
+	parsed, err := parseBaseURL(baseURL)
+	if err != nil {
+		return nil, err
+	}
+
+	client := &Client{
+		endpoints:  []*url.URL{parsed},
+		httpClient: &http.Client{Timeout: defaultTimeout},
+		logger:     slog.New(slog.DiscardHandler),
+	}
+
+	for _, option := range options {
+		option(client)
+	}
+
+	for _, raw := range client.failoverURLs {
+		parsed, err := parseBaseURL(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		client.endpoints = append(client.endpoints, parsed)
+	}
+
+	return client, nil
+}
+
+// parseBaseURL checks and normalizes the base URL of one Beacon node.
+func parseBaseURL(baseURL string) (*url.URL, error) {
 	parsed, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("beacon: parse base URL: %w", err)
@@ -122,17 +185,7 @@ func New(baseURL string, options ...Option) (*Client, error) {
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 
-	client := &Client{
-		baseURL:    parsed,
-		httpClient: &http.Client{Timeout: defaultTimeout},
-		logger:     slog.New(slog.DiscardHandler),
-	}
-
-	for _, option := range options {
-		option(client)
-	}
-
-	return client, nil
+	return parsed, nil
 }
 
 // Register adds an instance and returns its ID and TTL.
@@ -191,12 +244,7 @@ func retryable(ctx context.Context, err error) bool {
 
 	var apiError *Error
 	if errors.As(err, &apiError) {
-		switch apiError.StatusCode {
-		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			return true
-		default:
-			return false
-		}
+		return unavailableStatus(err)
 	}
 
 	return true
@@ -351,24 +399,85 @@ func (client *Client) do(ctx context.Context, method, path string, query url.Val
 // decodes the response into out, if not nil, when its status is one of
 // wants. A 304 Not Modified has no body and leaves out alone. Any other
 // status becomes an *Error. It returns the response headers.
+//
+// With several endpoints it starts with the current one and moves to the
+// next whenever unavailable says the answer came from no node, returning
+// the last error once every node has been tried.
 func (client *Client) send(ctx context.Context, method, path string, query url.Values, header http.Header, body any, out any, wants ...int) (http.Header, error) {
-	target := *client.baseURL
+	var encoded []byte
+
+	if body != nil {
+		var err error
+
+		encoded, err = json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("beacon: encode request: %w", err)
+		}
+	}
+
+	count := int64(len(client.endpoints))
+	start := client.current.Load()
+
+	var (
+		responseHeader http.Header
+		err            error
+	)
+
+	for offset := range count {
+		index := (start + offset) % count
+
+		var answered bool
+
+		responseHeader, answered, err = client.sendTo(ctx, client.endpoints[index], method, path, query, header, encoded, out, wants)
+
+		moveOn := ctx.Err() == nil && (!answered || unavailableStatus(err))
+		if !moveOn || offset+1 == count {
+			if offset > 0 && !moveOn && client.current.CompareAndSwap(start, index) {
+				client.logger.InfoContext(ctx, "beacon: switched to another node",
+					slog.String("from", client.endpoints[start].Redacted()),
+					slog.String("to", client.endpoints[index].Redacted()),
+				)
+			}
+
+			return responseHeader, err
+		}
+	}
+
+	return responseHeader, err
+}
+
+// unavailableStatus reports whether err is a 502, 503 or 504 response: a
+// proxy, or Beacon itself, saying the node cannot serve the request now.
+func unavailableStatus(err error) bool {
+	var apiError *Error
+	if !errors.As(err, &apiError) {
+		return false
+	}
+
+	switch apiError.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// sendTo sends one request to the node at base; see send. answered is
+// whether a response arrived, as opposed to the request failing to be sent
+// or its response to be received.
+func (client *Client) sendTo(ctx context.Context, base *url.URL, method, path string, query url.Values, header http.Header, encoded []byte, out any, wants []int) (responseHeader http.Header, answered bool, err error) {
+	target := *base
 	target.Path += path
 	target.RawQuery = query.Encode()
 
 	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return nil, fmt.Errorf("beacon: encode request: %w", err)
-		}
-
+	if encoded != nil {
 		reader = bytes.NewReader(encoded)
 	}
 
 	request, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
 	if err != nil {
-		return nil, fmt.Errorf("beacon: build request: %w", err)
+		return nil, false, fmt.Errorf("beacon: build request: %w", err)
 	}
 
 	request.Header.Set("User-Agent", userAgent)
@@ -378,7 +487,7 @@ func (client *Client) send(ctx context.Context, method, path string, query url.V
 		request.Header.Set("Authorization", "Bearer "+client.token)
 	}
 
-	if body != nil {
+	if encoded != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
 
@@ -388,25 +497,25 @@ func (client *Client) send(ctx context.Context, method, path string, query url.V
 
 	response, err := client.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("beacon: %s %s: %w", method, path, err)
+		return nil, false, fmt.Errorf("beacon: %s %s: %w", method, path, err)
 	}
 	defer response.Body.Close()
 
 	limited := io.LimitReader(response.Body, maxResponseBytes)
 
 	if !slices.Contains(wants, response.StatusCode) {
-		return response.Header, decodeError(response.StatusCode, limited)
+		return response.Header, true, decodeError(response.StatusCode, limited)
 	}
 
 	if out == nil || response.StatusCode == http.StatusNotModified {
-		return response.Header, nil
+		return response.Header, true, nil
 	}
 
 	if err := json.NewDecoder(limited).Decode(out); err != nil {
-		return response.Header, fmt.Errorf("beacon: decode %s %s response: %w", method, path, err)
+		return response.Header, true, fmt.Errorf("beacon: decode %s %s response: %w", method, path, err)
 	}
 
-	return response.Header, nil
+	return response.Header, true, nil
 }
 
 // decodeError turns an unexpected response into an *Error. Bodies that are
