@@ -7,7 +7,6 @@ package grpcapi
 
 import (
 	"context"
-	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -33,9 +31,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	beaconv1 "github.com/nm1996/beacon/api/beacon/v1"
+	"github.com/nm1996/beacon/internal/access"
 	"github.com/nm1996/beacon/internal/auth"
 	"github.com/nm1996/beacon/internal/discovery"
 	"github.com/nm1996/beacon/internal/ratelimit"
+	"github.com/nm1996/beacon/internal/watch"
 )
 
 // errorDomain is the domain of every google.rpc.ErrorInfo Beacon sends.
@@ -45,12 +45,6 @@ const errorDomain = "beacon"
 const (
 	defaultPageSize = 500
 	maxPageSize     = 1000
-)
-
-// Limits, as passed to Config.RateLimited and used by the HTTP API.
-const (
-	limitRegistrations = "registrations"
-	limitAuthFailures  = "auth_failures"
 )
 
 // Discovery is what the server needs from the discovery layer.
@@ -65,10 +59,7 @@ type Discovery interface {
 
 // Authenticator finds the identity of a bearer token or a verified client
 // certificate. *auth.Identities, and the credentials store, satisfy it.
-type Authenticator interface {
-	Authenticate(token string) (auth.Identity, bool)
-	AuthenticateCertificate(certificate *x509.Certificate) (auth.Identity, bool)
-}
+type Authenticator = access.Authenticator
 
 // Config holds what the server shares with the HTTP API.
 type Config struct {
@@ -89,6 +80,8 @@ type Config struct {
 	// AuthFailed, if not nil, is called with the reason a call was refused:
 	// missing, invalid or forbidden.
 	AuthFailed func(reason string)
+	// Watches serves the Watch RPC. Nil answers it with UNIMPLEMENTED.
+	Watches *watch.Hub
 }
 
 // permissions maps each RegistryService method to the permission it needs.
@@ -97,15 +90,25 @@ var permissions = map[string]auth.Permission{
 	beaconv1.RegistryService_Heartbeat_FullMethodName:     auth.PermissionRegister,
 	beaconv1.RegistryService_Unregister_FullMethodName:    auth.PermissionRegister,
 	beaconv1.RegistryService_ListInstances_FullMethodName: auth.PermissionDiscover,
+	beaconv1.RegistryService_Watch_FullMethodName:         auth.PermissionDiscover,
 }
 
 // NewServer returns a gRPC server with the registry service, the standard
 // health service, reporting SERVING, and server reflection, so grpcurl
 // works. Health and reflection need no credentials, like GET /health.
 func NewServer(service Discovery, logger *slog.Logger, config Config) *grpc.Server {
-	server := &registryServer{discovery: service, logger: logger, config: config}
+	server := &registryServer{discovery: service, logger: logger, config: config, gate: access.New(access.Config{
+		Authenticator: config.Authenticator,
+		FailureLimit:  config.FailureLimit,
+		Logger:        logger,
+		AuthFailed:    config.AuthFailed,
+		RateLimited:   config.RateLimited,
+	})}
 
-	options := []grpc.ServerOption{grpc.ChainUnaryInterceptor(server.observe, server.authorize)}
+	options := []grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(server.observe, server.authorize),
+		grpc.ChainStreamInterceptor(server.observeStream, server.authorizeStream),
+	}
 	if config.TLS != nil {
 		options = append(options, grpc.Creds(config.TLS))
 	}
@@ -130,17 +133,11 @@ type registryServer struct {
 	discovery Discovery
 	logger    *slog.Logger
 	config    Config
+	gate      *access.Gate
 }
 
 // callerKey is the context key under which authorize stores the caller.
 type callerKey struct{}
-
-// authorized is who authorize let through, and the key their
-// registrations are limited by.
-type authorized struct {
-	caller discovery.Caller
-	key    string
-}
 
 // observe reports every call to Config.Observe.
 func (server *registryServer) observe(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
@@ -154,87 +151,103 @@ func (server *registryServer) observe(ctx context.Context, request any, info *gr
 	return response, err
 }
 
-// authorize checks the credentials of calls to RegistryService, as the
-// HTTP Guard does, and stores the caller in the context. Without an
-// Authenticator every caller may change every instance.
+// authorize checks the credentials of calls to RegistryService with the
+// same access.Gate rules as the HTTP Guard, and stores the caller in the
+// context. Without an Authenticator every caller may change every
+// instance.
 func (server *registryServer) authorize(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	permission, protected := permissions[info.FullMethod]
 	if !protected {
 		return handler(ctx, request)
 	}
 
-	network := peerNetwork(ctx)
-
-	if server.config.Authenticator == nil {
-		return handler(context.WithValue(ctx, callerKey{}, authorized{
-			caller: discovery.Caller{AnyInstance: true},
-			key:    "network:" + network,
-		}), request)
+	caller, err := server.check(ctx, info.FullMethod, permission)
+	if err != nil {
+		return nil, err
 	}
 
-	reservation, ok, wait := server.config.FailureLimit.Reserve(network)
-	if !ok {
-		server.rateLimited(limitAuthFailures)
-		return nil, rateLimitedError(wait, "Too many failed authentication attempts from this network")
-	}
-
-	identity, reason := server.identify(ctx)
-	if reason == "invalid" {
-		reservation.Spend()
-	} else {
-		reservation.Release()
-	}
-
-	if reason != "" {
-		server.authFailed(reason)
-		return nil, errorWithReason(codes.Unauthenticated, "unauthorized", "A valid bearer token or client certificate is required")
-	}
-
-	if !identity.Allows(permission) {
-		server.authFailed("forbidden")
-		return nil, errorWithReason(codes.PermissionDenied, "forbidden", fmt.Sprintf("%q does not have the %s permission", identity.Name, permission))
-	}
-
-	return handler(context.WithValue(ctx, callerKey{}, authorized{
-		caller: discovery.Caller{ID: identity.ID, Name: identity.Name, AnyInstance: identity.Allows(auth.PermissionManage)},
-		key:    "caller:" + identity.ID,
-	}), request)
+	return handler(context.WithValue(ctx, callerKey{}, caller), request)
 }
 
-// identify finds the caller from the authorization metadata, or else the
-// verified client certificate. The reason is "missing" or "invalid" when
-// it cannot, and empty when it can.
-func (server *registryServer) identify(ctx context.Context) (auth.Identity, string) {
-	if values := metadata.ValueFromIncomingContext(ctx, "authorization"); len(values) > 0 {
-		token, ok := strings.CutPrefix(values[0], "Bearer ")
-		if !ok || len(values) > 1 {
-			return auth.Identity{}, "invalid"
+// observeStream reports every stream to Config.Observe when it ends, with
+// how long it was open.
+func (server *registryServer) observeStream(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	started := time.Now()
+	err := handler(service, stream)
+
+	if server.config.Observe != nil {
+		server.config.Observe(info.FullMethod, status.Code(err), time.Since(started))
+	}
+
+	return err
+}
+
+// authorizeStream checks the credentials of streams to RegistryService as
+// authorize does for unary calls.
+func (server *registryServer) authorizeStream(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	permission, protected := permissions[info.FullMethod]
+	if !protected {
+		return handler(service, stream)
+	}
+
+	caller, err := server.check(stream.Context(), info.FullMethod, permission)
+	if err != nil {
+		return err
+	}
+
+	return handler(service, &callerStream{ServerStream: stream, ctx: context.WithValue(stream.Context(), callerKey{}, caller)})
+}
+
+// callerStream is a stream whose context carries the caller.
+type callerStream struct {
+	grpc.ServerStream
+
+	// ctx is fixed for the stream's life, as grpc.ServerStream's own is.
+	ctx context.Context
+}
+
+// Context returns the stream's context with the caller.
+func (stream *callerStream) Context() context.Context {
+	return stream.ctx
+}
+
+// check asks the Gate whether the call in ctx to method may do what
+// permission allows, and answers a refusal with its gRPC status.
+func (server *registryServer) check(ctx context.Context, method string, permission auth.Permission) (access.Caller, error) {
+	caller, refusal := server.gate.Check(ctx, credentialsOf(ctx), permission,
+		slog.String("method", method),
+		slog.String("transport", "grpc"),
+	)
+	if refusal == nil {
+		return caller, nil
+	}
+
+	switch refusal.Problem {
+	case access.ProblemRateLimited:
+		return access.Caller{}, rateLimitedError(refusal.RetryAfter, refusal.Message())
+	case access.ProblemForbidden:
+		return access.Caller{}, errorWithReason(codes.PermissionDenied, "forbidden", refusal.Message())
+	default:
+		return access.Caller{}, errorWithReason(codes.Unauthenticated, "unauthorized", refusal.Message())
+	}
+}
+
+// credentialsOf finds what the call in ctx carries to prove who sent it:
+// its authorization metadata, its verified client certificate and its
+// peer's network.
+func credentialsOf(ctx context.Context) access.Credentials {
+	found := access.Credentials{
+		Authorization: metadata.ValueFromIncomingContext(ctx, "authorization"),
+		Network:       peerNetwork(ctx),
+	}
+
+	if caller, ok := peer.FromContext(ctx); ok {
+		if info, ok := caller.AuthInfo.(credentials.TLSInfo); ok && len(info.State.VerifiedChains) > 0 && len(info.State.VerifiedChains[0]) > 0 {
+			found.Certificate = info.State.VerifiedChains[0][0]
 		}
-
-		identity, ok := server.config.Authenticator.Authenticate(strings.TrimSpace(token))
-		if !ok {
-			return auth.Identity{}, "invalid"
-		}
-
-		return identity, ""
 	}
 
-	caller, ok := peer.FromContext(ctx)
-	if !ok {
-		return auth.Identity{}, "missing"
-	}
-
-	info, ok := caller.AuthInfo.(credentials.TLSInfo)
-	if !ok || len(info.State.VerifiedChains) == 0 || len(info.State.VerifiedChains[0]) == 0 {
-		return auth.Identity{}, "missing"
-	}
-
-	identity, ok := server.config.Authenticator.AuthenticateCertificate(info.State.VerifiedChains[0][0])
-	if !ok {
-		return auth.Identity{}, "invalid"
-	}
-
-	return identity, ""
+	return found
 }
 
 // rateLimited reports a refusal by limit.
@@ -244,16 +257,9 @@ func (server *registryServer) rateLimited(limit string) {
 	}
 }
 
-// authFailed reports a refusal by authentication.
-func (server *registryServer) authFailed(reason string) {
-	if server.config.AuthFailed != nil {
-		server.config.AuthFailed(reason)
-	}
-}
-
 // callerFrom returns what authorize stored in ctx.
-func callerFrom(ctx context.Context) authorized {
-	caller, _ := ctx.Value(callerKey{}).(authorized)
+func callerFrom(ctx context.Context) access.Caller {
+	caller, _ := ctx.Value(callerKey{}).(access.Caller)
 	return caller
 }
 
@@ -261,8 +267,8 @@ func callerFrom(ctx context.Context) authorized {
 func (server *registryServer) Register(ctx context.Context, request *beaconv1.RegisterRequest) (*beaconv1.RegisterResponse, error) {
 	caller := callerFrom(ctx)
 
-	if ok, wait := server.config.RegistrationLimit.Allow(caller.key); !ok {
-		server.rateLimited(limitRegistrations)
+	if ok, wait := server.config.RegistrationLimit.Allow(caller.RegistrationKey()); !ok {
+		server.rateLimited(access.LimitRegistrations)
 		return nil, rateLimitedError(wait, "Too many registrations from this caller")
 	}
 
@@ -272,7 +278,7 @@ func (server *registryServer) Register(ctx context.Context, request *beaconv1.Re
 		Name:           request.GetName(),
 		Address:        request.GetAddress(),
 		Port:           int(request.GetPort()),
-	}, caller.caller)
+	}, caller.Discovery())
 	if err != nil {
 		return nil, server.discoveryError(ctx, err)
 	}
@@ -286,7 +292,7 @@ func (server *registryServer) Register(ctx context.Context, request *beaconv1.Re
 
 // Heartbeat renews an instance.
 func (server *registryServer) Heartbeat(ctx context.Context, request *beaconv1.HeartbeatRequest) (*beaconv1.HeartbeatResponse, error) {
-	if err := server.discovery.Heartbeat(ctx, request.GetId(), callerFrom(ctx).caller); err != nil {
+	if err := server.discovery.Heartbeat(ctx, request.GetId(), callerFrom(ctx).Discovery()); err != nil {
 		return nil, server.discoveryError(ctx, err)
 	}
 
@@ -295,7 +301,7 @@ func (server *registryServer) Heartbeat(ctx context.Context, request *beaconv1.H
 
 // Unregister removes an instance.
 func (server *registryServer) Unregister(ctx context.Context, request *beaconv1.UnregisterRequest) (*beaconv1.UnregisterResponse, error) {
-	if err := server.discovery.Unregister(ctx, request.GetId(), callerFrom(ctx).caller); err != nil {
+	if err := server.discovery.Unregister(ctx, request.GetId(), callerFrom(ctx).Discovery()); err != nil {
 		return nil, server.discoveryError(ctx, err)
 	}
 
@@ -337,16 +343,75 @@ func (server *registryServer) ListInstances(ctx context.Context, request *beacon
 	}
 
 	for _, instance := range instances {
-		response.Instances = append(response.Instances, &beaconv1.Instance{
-			Id:            instance.ID,
-			Name:          instance.Name,
-			Address:       instance.Address,
-			Port:          int32(instance.Port), //nolint:gosec // ports are validated to 1-65535
-			LastHeartbeat: timestamppb.New(instance.LastHeartbeat),
-		})
+		response.Instances = append(response.Instances, instanceMessage(instance))
 	}
 
 	return response, nil
+}
+
+// Watch sends a snapshot of the live instances named in request, or of
+// every live instance, and then every change, until the client cancels or
+// the Hub ends the subscription. See design record 0011.
+func (server *registryServer) Watch(request *beaconv1.WatchRequest, stream grpc.ServerStreamingServer[beaconv1.WatchResponse]) error {
+	if server.config.Watches == nil {
+		return status.Error(codes.Unimplemented, "Watch is not enabled on this node")
+	}
+
+	subscription, err := server.config.Watches.Subscribe(request.GetName())
+	if err != nil {
+		return watchError(err)
+	}
+	defer subscription.Close()
+
+	ctx := stream.Context()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-subscription.Done():
+			return watchError(subscription.Err())
+		case event := <-subscription.Events():
+			if err := stream.Send(watchResponse(event)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// watchResponse converts a watch event to its message.
+func watchResponse(event watch.Event) *beaconv1.WatchResponse {
+	response := &beaconv1.WatchResponse{Snapshot: event.Snapshot, Removed: event.Removed}
+
+	for _, instance := range event.Added {
+		response.Added = append(response.Added, instanceMessage(instance))
+	}
+
+	return response
+}
+
+// watchError maps why a subscription ended to UNAVAILABLE, with a reason
+// telling clients that reconnecting is the answer.
+func watchError(err error) error {
+	switch {
+	case err == nil, errors.Is(err, watch.ErrClosed):
+		return errorWithReason(codes.Unavailable, "shutting_down", "Beacon is shutting down; reconnect to another node")
+	case errors.Is(err, watch.ErrTooSlow):
+		return errorWithReason(codes.Unavailable, "watch_too_slow", "The stream fell too far behind; reconnect for a new snapshot")
+	default:
+		return errorWithReason(codes.Unavailable, "storage_unavailable", "Beacon cannot read its storage backend; reconnect later")
+	}
+}
+
+// instanceMessage converts an instance to its message.
+func instanceMessage(instance discovery.Instance) *beaconv1.Instance {
+	return &beaconv1.Instance{
+		Id:            instance.ID,
+		Name:          instance.Name,
+		Address:       instance.Address,
+		Port:          int32(instance.Port), //nolint:gosec // ports are validated to 1-65535
+		LastHeartbeat: timestamppb.New(instance.LastHeartbeat),
+	}
 }
 
 // discoveryError maps an error from the discovery layer to a status with

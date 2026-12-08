@@ -33,6 +33,7 @@ import (
 	"github.com/nm1996/beacon/internal/registry/heartbeats"
 	"github.com/nm1996/beacon/internal/registry/memory"
 	"github.com/nm1996/beacon/internal/registry/postgres"
+	"github.com/nm1996/beacon/internal/watch"
 )
 
 // Components are the connected parts of a Beacon server.
@@ -59,6 +60,12 @@ type Components struct {
 	GRPC     *grpc.Server
 	GRPCAddr string
 
+	// Watches serves the Watch RPC's subscriptions, when gRPC is on. The
+	// caller closes it before stopping GRPC, so open streams end at once
+	// instead of holding the graceful stop up. It is nil otherwise, and
+	// closing nil does nothing.
+	Watches *watch.Hub
+
 	// Membership records this node among those sharing the storage backend
 	// and divides the rate limits by their number. The caller joins it
 	// before serving and runs it until shutdown.
@@ -81,13 +88,13 @@ func (components *Components) Close() {
 // HTTP server that serves it, configured by settings. When settings.TLS is
 // enabled it loads the certificate, key and any client CA bundle, and when
 // settings.Auth is enabled it loads the tokens file, so unusable files fail
-// here, before anything listens. With auth on, every route but /health,
-// /metrics included, needs a token or verified client certificate with the
+// here, before anything listens. With auth on, every route but /health and
+// /ready, /metrics included, needs a token or verified client certificate with the
 // matching permission. Both the API and the
 // server's own internal errors are reported to logger, and version is what
 // GET /health reports.
 func New(settings config.Config, logger *slog.Logger, version string) (*Components, error) {
-	registry, nodes, closeRegistry, err := newRegistry(settings.Storage)
+	registry, nodes, ready, closeRegistry, err := newRegistry(settings.Storage)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +133,10 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 
 	// Outside the metrics, so they count the lookups that reach the backend.
 	registry = cache.New(registry, settings.Registry.CacheTTL)
+
+	// Writes through this node wake the Watch feeds, once there are any.
+	var watches *watch.Hub
+	registry = watch.Notifying(registry, func() { watches.Wake() })
 
 	var reloaded func(result string)
 	if observer != nil {
@@ -174,7 +185,7 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 
 	membership := cluster.New(nodes, cluster.Node{
 		ID:        nodeID(settings.Server.NodeID),
-		Address:   settings.Server.Addr(),
+		Address:   settings.Server.AdvertisedAddr(),
 		Version:   version,
 		StartedAt: time.Now(),
 	}, logger, func(live int) {
@@ -207,6 +218,7 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 		RateLimited:         rateLimited,
 		TrustedProxies:      proxies,
 		Nodes:               nodeLister(membership),
+		Ready:               ready,
 	})
 
 	if observer != nil {
@@ -229,7 +241,11 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 
 	var grpcServer *grpc.Server
 	if settings.GRPC.Port != 0 {
-		grpcServer = newGRPCServer(service, logger, store, settings, observer, failed, rateLimited, registrationLimit, failureLimit)
+		watches = watch.New(func(ctx context.Context, name string) ([]discovery.Instance, error) {
+			return service.List(ctx, discovery.ListQuery{Name: name})
+		}, watch.Config{Interval: settings.GRPC.WatchInterval, StaleAfter: settings.Registry.ServiceTTL}, logger)
+
+		grpcServer = newGRPCServer(service, logger, store, settings, observer, failed, rateLimited, registrationLimit, failureLimit, watches)
 	}
 
 	built = true
@@ -241,6 +257,7 @@ func New(settings config.Config, logger *slog.Logger, version string) (*Componen
 		Heartbeats:  batched,
 		GRPC:        grpcServer,
 		GRPCAddr:    net.JoinHostPort(settings.Server.Host, strconv.Itoa(settings.GRPC.Port)),
+		Watches:     watches,
 		Membership:  membership,
 		closers:     []func(){closeRegistry},
 	}, nil
@@ -257,12 +274,14 @@ func newGRPCServer(
 	observer *metrics.Metrics,
 	failed, rateLimited func(string),
 	registrationLimit, failureLimit *ratelimit.Limiter,
+	watches *watch.Hub,
 ) *grpc.Server {
 	config := grpcapi.Config{
 		RegistrationLimit: registrationLimit,
 		FailureLimit:      failureLimit,
 		RateLimited:       rateLimited,
 		AuthFailed:        failed,
+		Watches:           watches,
 	}
 
 	if settings.Auth.Enabled {
@@ -290,26 +309,27 @@ func newGRPCServer(
 const postgresOpenTimeout = 30 * time.Second
 
 // newRegistry builds the registry backend named by settings.Backend, the
-// store where nodes sharing it record themselves, and a function that
-// releases both. Adding a backend means adding a case here and its name in
+// store where nodes sharing it record themselves, a check that the backend
+// can be reached, nil when there is nothing to reach, and a function that
+// releases them. Adding a backend means adding a case here and its name in
 // internal/config.
-func newRegistry(settings config.StorageConfig) (discovery.Registry, cluster.Store, func(), error) {
+func newRegistry(settings config.StorageConfig) (discovery.Registry, cluster.Store, func(context.Context) error, func(), error) {
 	switch settings.Backend {
 	case config.StorageMemory:
 		// Nothing is shared, so this node is alone.
-		return memory.New(), cluster.NewLocal(), func() {}, nil
+		return memory.New(), cluster.NewLocal(), nil, func() {}, nil
 	case config.StoragePostgres:
 		ctx, cancel := context.WithTimeout(context.Background(), postgresOpenTimeout)
 		defer cancel()
 
 		registry, err := postgres.Open(ctx, settings.Postgres.URL)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 
-		return registry, registry, registry.Close, nil
+		return registry, registry, registry.Ping, registry.Close, nil
 	default:
-		return nil, nil, nil, fmt.Errorf("unknown storage backend %q", settings.Backend)
+		return nil, nil, nil, nil, fmt.Errorf("unknown storage backend %q", settings.Backend)
 	}
 }
 

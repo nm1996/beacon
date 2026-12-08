@@ -29,6 +29,19 @@ service RegistryService {
   // ListInstances returns live instances, one page at a time, sorted by
   // ID. Needs the discover permission.
   rpc ListInstances(ListInstancesRequest) returns (ListInstancesResponse);
+
+  // Watch streams the live instances and every later change to them,
+  // instead of polling ListInstances. The first message is a snapshot of
+  // every live instance; each later one lists what was added and removed
+  // since the message before. Changes made through any Beacon node arrive
+  // within grpc.watch_interval, those made through this node at once.
+  //
+  // The stream stays open until the client cancels it. Beacon ends it with
+  // UNAVAILABLE when it shuts down, when it cannot read its storage for
+  // longer than the instance TTL, or when the client reads too slowly to
+  // keep up; reconnect then, and the new stream starts with a fresh
+  // snapshot. Needs the discover permission.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
 }
 
 // Instance is one registered, live copy of a service.
@@ -105,4 +118,22 @@ message ListInstancesResponse {
   repeated Instance instances = 1;
   // Fetches the next page; empty on the last one.
   string next_page_token = 2;
+}
+
+// WatchRequest selects the instances to watch.
+message WatchRequest {
+  // Optional. Only instances with this name; empty watches every instance.
+  string name = 1;
+}
+
+// WatchResponse is a snapshot or a change.
+message WatchResponse {
+  // True on the first message, whose added lists every live instance and
+  // whose removed is empty. Clients replace what they hold with it.
+  bool snapshot = 1;
+  // Instances that became live, sorted by ID.
+  repeated Instance added = 2;
+  // IDs of instances that are gone: unregistered, expired or removed,
+  // sorted.
+  repeated string removed = 3;
 }

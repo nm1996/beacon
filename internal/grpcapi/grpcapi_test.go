@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	beaconv1 "github.com/nm1996/beacon/api/beacon/v1"
+	"github.com/nm1996/beacon/internal/access"
 	"github.com/nm1996/beacon/internal/auth"
 	"github.com/nm1996/beacon/internal/discovery"
 	"github.com/nm1996/beacon/internal/ratelimit"
@@ -267,7 +268,7 @@ func TestLimitsAreSharedWithTheHTTPAPI(t *testing.T) {
 		t.Errorf("expected the network to be limited after a failure, got %v %q", code, reason)
 	}
 
-	if limited[limitRegistrations] != 1 {
+	if limited[access.LimitRegistrations] != 1 {
 		t.Errorf("expected the registration refusal reported, got %v", limited)
 	}
 }

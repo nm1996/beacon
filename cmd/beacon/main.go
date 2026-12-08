@@ -213,6 +213,7 @@ func run(settings config.Config, logger *slog.Logger) error {
 	select {
 	case err := <-serveErr:
 		if components.GRPC != nil {
+			components.Watches.Close()
 			components.GRPC.Stop()
 		}
 
@@ -241,6 +242,9 @@ func run(settings config.Config, logger *slog.Logger) error {
 		defer close(grpcStopped)
 
 		if components.GRPC != nil {
+			// Watch streams never finish on their own; end them first so
+			// the graceful stop only waits for calls that do.
+			components.Watches.Close()
 			stopGRPC(shutdownCtx, components.GRPC)
 		}
 	}()

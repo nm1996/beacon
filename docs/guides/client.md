@@ -57,6 +57,14 @@ err = beacon.Unregister(ctx, registered.ID)
 
 Errors from Beacon are `*client.Error` values carrying the status and Beacon's error code, and they match `client.ErrNotFound` and `client.ErrInvalid` with `errors.Is`. `client.WithHTTPClient` sets a custom `http.Client`; by default every request times out after 10 seconds. `Register` sends an `Idempotency-Key` and retries, twice at most, when Beacon cannot be reached or a proxy answers `502`, `503` or `504`; the key lets Beacon find the instance a lost response created, so a retry never adds a second one. A registration whose `ID` belongs to another instance matches `client.ErrConflict`. `Discover` fetches instances 500 at a time and follows the page links, so a large registry never has to fit in one response; it works against servers without paging too. The result is a live view rather than a snapshot, as described under [`GET /api/v1/services`](http-api.md#get-apiv1services). If the paging breaks, for example a proxy drops the cursor from the next link or sends the client round in a loop, `Discover` returns an error rather than a partial list.
 
+With [several Beacon nodes](operations.md#running-several-nodes) and no load balancer in front of them, give the client every node:
+
+```go
+beacon, err := client.New("http://beacon-0:8080", client.WithFailoverURLs("http://beacon-1:8080", "http://beacon-2:8080"))
+```
+
+Requests go to one node at a time, starting with the first. When it cannot be reached, or answers `502`, `503` or `504` (such as `GET /ready`'s `503` while its database is down), the same request goes to the next node, each node at most once; later requests stay with the node that answered, so a `Lease` and a `Resolver` built on the client move with it. A definite answer, such as `404` or `429`, is never sent elsewhere. Resending is safe: `Register` sends the same `Idempotency-Key` to every node, and `Unregister` reports `ErrNotFound` if an unreachable node had already removed the instance, which `Lease.Close` ignores. With `WithLogger`, each switch is logged. A load balancer remains the better choice when you have one, since it also spreads the load; the list is for when you do not.
+
 When Beacon has [authentication](security.md#authentication) on, give the client its token. Read it from a file or secret store rather than writing it into the code:
 
 ```go
